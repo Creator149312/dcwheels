@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { incrementWheelSpinCount } from "@lib/wheelAnalytics";
+import { recordAudienceWheelSpin } from "@lib/audienceMetrics";
 import { checkRateLimit, getIpFromRequest } from "@lib/rateLimit";
 
 export async function POST(request) {
@@ -21,6 +22,7 @@ export async function POST(request) {
     // callers) can still bump just the total spin count. The lib layer
     // sanitizes / validates the label before it touches Mongo.
     await incrementWheelSpinCount(wheelId, segmentLabel);
+    await recordAudienceWheelSpin().catch(() => {});
     return NextResponse.json({ ok: true }, { status: 200 });
   } catch (error) {
     return NextResponse.json(

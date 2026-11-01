@@ -591,6 +591,14 @@ export async function getUnifiedTagFeed(
       isPublic: true,
       shadowBanned: { $ne: true },
       isDeleted: { $ne: true },
+      $and: [
+        {
+          $or: [
+            { expiresAt: null },
+            { expiresAt: { $gt: new Date() } },
+          ],
+        },
+      ],
     };
     const wheelMatch = {
       tags: tag,
@@ -630,6 +638,8 @@ export async function getUnifiedTagFeed(
           likeCount: 1,
           commentCount: 1,
           contentRef: 1,
+          sourceUrl: 1,
+          expiresAt: 1,
         },
       },
       // ── 2. Wheels that match the tag ─────────────────────────────────────

@@ -9,7 +9,7 @@ import { validateContentSafety } from "@lib/contentSafety";
 import { updateTagCounts } from "@lib/tagUpdateHelper";
 
 const POST_API_PROJECTION =
-  "userId content hasTruncation authorName authorHandle authorImage title image imageVariants ogMeta contentRef entities hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount tags";
+  "userId content hasTruncation authorName authorHandle authorImage title image imageVariants ogMeta contentRef entities hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount tags sourceUrl expiresAt";
 
 /**
  * GET /api/post/[id]
@@ -22,20 +22,24 @@ export async function GET(req, { params }) {
     const { id } = params;
     await connectMongoDB();
 
-    const post = await Post.findById(id).select(POST_API_PROJECTION).lean();
+    const post = await Post.findById(id)
+      .setOptions({ includeExpired: true })
+      .select(POST_API_PROJECTION)
+      .lean();
 
     if (!post) {
       return NextResponse.json({ message: "Post not found" }, { status: 404 });
     }
 
-    const isRestricted = post.isDeleted || post.shadowBanned || post.isPublic === false;
+    const isExpired = post.expiresAt && new Date(post.expiresAt) <= new Date();
+    const isRestricted = post.isDeleted || post.shadowBanned || post.isPublic === false || isExpired;
     if (isRestricted) {
       const sessionData = await sessionUser("_id");
       const requestingUserId = sessionData?.userId;
       const isOwner = requestingUserId && String(requestingUserId) === String(post.userId);
       if (!isOwner) {
-        const status = post.isDeleted ? 410 : 403;
-        const message = post.isDeleted ? "Post has been deleted" : "Post is not available";
+        const status = post.isDeleted || isExpired ? 410 : 403;
+        const message = post.isDeleted ? "Post has been deleted" : isExpired ? "Post has expired" : "Post is not available";
         return NextResponse.json({ message }, { status });
       }
     }
@@ -71,7 +75,9 @@ export async function PATCH(req, { params }) {
 
     await connectMongoDB();
 
-    const post = await Post.findById(id).select("userId authorName isDeleted isPublic shadowBanned tags");
+    const post = await Post.findById(id)
+      .setOptions({ includeExpired: true })
+      .select("userId authorName isDeleted isPublic shadowBanned tags");
 
     if (!post) {
       return NextResponse.json({ message: "Post not found" }, { status: 404 });
@@ -248,7 +254,10 @@ export async function DELETE(req, { params }) {
     const { id } = params;
     await connectMongoDB();
 
-    const post = await Post.findById(id).select("userId authorName isDeleted isPublic shadowBanned hasPoll image tags").lean();
+    const post = await Post.findById(id)
+      .setOptions({ includeExpired: true })
+      .select("userId authorName isDeleted isPublic shadowBanned hasPoll image tags")
+      .lean();
 
     if (!post) {
       return NextResponse.json({ message: "Post not found" }, { status: 404 });

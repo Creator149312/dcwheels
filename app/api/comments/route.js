@@ -33,11 +33,17 @@ export async function POST(req) {
     }
 
     const { entityType, entityId, text, parentCommentId } = await req.json();
-    if (!entityType || !entityId || !text) {
+    if (!entityType || !entityId || typeof text !== "string" || !text.trim()) {
       return NextResponse.json(
         { error: "Missing required fields" },
         { status: 400 }
       );
+    }
+    if (!Comment.schema.path("entityType").enumValues.includes(entityType)) {
+      return NextResponse.json({ error: "Invalid entity type" }, { status: 400 });
+    }
+    if (!mongoose.isValidObjectId(entityId)) {
+      return NextResponse.json({ error: "Invalid entity ID" }, { status: 400 });
     }
 
     // Tier 1 Content Safety Gate (Write-Time Hard Reject)
@@ -51,13 +57,50 @@ export async function POST(req) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    const comment = await Comment.create({
-      userId,
-      entityType,
-      entityId,
-      text,
-      parentCommentId: parentCommentId || null,
-    });
+    let parentComment = null;
+    if (parentCommentId) {
+      if (!mongoose.isValidObjectId(parentCommentId)) {
+        return NextResponse.json({ error: "Invalid parent comment ID" }, { status: 400 });
+      }
+
+      parentComment = await Comment.findOneAndUpdate(
+        {
+          _id: parentCommentId,
+          entityType,
+          entityId,
+          parentCommentId: null,
+          isDeleted: { $ne: true },
+        },
+        { $inc: { replyCount: 1 } },
+        { new: true, select: "userId" }
+      );
+
+      if (!parentComment) {
+        return NextResponse.json(
+          { error: "Replies must belong to an active top-level comment on this item" },
+          { status: 400 }
+        );
+      }
+    }
+
+    let comment;
+    try {
+      comment = await Comment.create({
+        userId,
+        entityType,
+        entityId,
+        text: text.trim(),
+        parentCommentId: parentComment?._id || null,
+      });
+    } catch (createErr) {
+      if (parentComment) {
+        await Comment.updateOne(
+          { _id: parentComment._id, replyCount: { $gt: 0 } },
+          { $inc: { replyCount: -1 } }
+        );
+      }
+      throw createErr;
+    }
 
     // Update denormalized commentCount on the parent entity
     try {
@@ -131,7 +174,6 @@ export async function POST(req) {
 
       if (parentCommentId) {
         // It's a REPLY to a comment
-        const parentComment = await Comment.findById(parentCommentId).select("userId").lean();
         if (parentComment?.userId) {
           recipientId = parentComment.userId;
           link = (entityType === "wheel" || entityType === "uwheel")
@@ -211,9 +253,14 @@ export async function GET(req) {
         parentCommentId,
       })
         .populate("userId", "name avatar image")
-        .sort({ createdAt: 1 });
+        .sort({ createdAt: 1 })
+        .lean();
 
-      return NextResponse.json(replies, { status: 200 });
+      const visibleReplies = replies.map((reply) =>
+        reply.isDeleted ? { ...reply, userId: null } : reply
+      );
+
+      return NextResponse.json(visibleReplies, { status: 200 });
     }
 
     // Top-level comments with replyCount + populated user, in a SINGLE
@@ -258,7 +305,13 @@ export async function GET(req) {
             replyCount: {
               $ifNull: [{ $arrayElemAt: ["$replies.count", 0] }, 0],
             },
-            userId: { $arrayElemAt: ["$user", 0] },
+            userId: {
+              $cond: [
+                "$isDeleted",
+                null,
+                { $arrayElemAt: ["$user", 0] },
+              ],
+            },
           },
         },
         { $project: { replies: 0, user: 0 } },

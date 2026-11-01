@@ -33,15 +33,17 @@ const getPostAndAuthor = cache(async (id) => {
   const requestingUserId = sessionData?.userId?.toString?.() || sessionData?.userId;
 
   const POST_PAGE_PROJECTION =
-    "userId content hasTruncation authorName authorHandle authorImage title image imageVariants ogMeta contentRef entities hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount tags";
+    "userId content hasTruncation authorName authorHandle authorImage title image imageVariants ogMeta contentRef entities hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount tags sourceUrl expiresAt";
 
   const unrestrictedPost = await Post.findById(id)
+    .setOptions({ includeExpired: true })
     .select(POST_PAGE_PROJECTION)
     .lean();
   if (!unrestrictedPost) return null;
 
   const isOwner = requestingUserId && String(unrestrictedPost.userId) === String(requestingUserId);
-  const isRestricted = unrestrictedPost.isDeleted || unrestrictedPost.shadowBanned || unrestrictedPost.isPublic === false;
+  const isExpired = unrestrictedPost.expiresAt && new Date(unrestrictedPost.expiresAt) <= new Date();
+  const isRestricted = unrestrictedPost.isDeleted || unrestrictedPost.shadowBanned || unrestrictedPost.isPublic === false || isExpired;
 
   if (isRestricted && !isOwner) return null;
 

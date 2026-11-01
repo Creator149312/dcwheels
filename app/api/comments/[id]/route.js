@@ -41,6 +41,9 @@ export async function PATCH(req, { params }) {
     if (comment.userId.toString() !== userId) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
+    if (comment.isDeleted) {
+      return NextResponse.json({ error: "Deleted comments cannot be edited" }, { status: 410 });
+    }
 
     comment.text = text;
     await comment.save();
@@ -56,7 +59,7 @@ export async function PATCH(req, { params }) {
   }
 }
 
-// ✅ Delete a comment (and optionally its replies)
+// Delete leaf comments; retain a tombstone when replies depend on the comment.
 export async function DELETE(req, { params }) {
   try {
     await connectMongoDB();
@@ -88,20 +91,59 @@ export async function DELETE(req, { params }) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    // Optional: delete all replies to this comment
-    const repliesCount = await Comment.countDocuments({ parentCommentId: comment._id });
-    await Comment.deleteMany({ parentCommentId: comment._id });
+    if (comment.isDeleted) {
+      return NextResponse.json(
+        { success: true, softDeleted: true, deletedCount: 0 },
+        { status: 200 }
+      );
+    }
 
-    await comment.deleteOne();
+    // This atomic state change closes the door to new reply reservations before
+    // checking children, preventing a concurrent reply from becoming orphaned.
+    const deletedComment = await Comment.findOneAndUpdate(
+      { _id: comment._id, userId, isDeleted: { $ne: true } },
+      { $set: { isDeleted: true, text: "[Deleted]" } },
+      { new: true }
+    );
+
+    if (!deletedComment) {
+      return NextResponse.json(
+        { success: true, softDeleted: true, deletedCount: 0 },
+        { status: 200 }
+      );
+    }
+
+    const hasReplies =
+      deletedComment.replyCount > 0 ||
+      Boolean(await Comment.exists({ parentCommentId: deletedComment._id }));
+
+    if (!hasReplies) {
+      await Comment.deleteOne({ _id: deletedComment._id, isDeleted: true });
+
+      if (deletedComment.parentCommentId) {
+        await Comment.updateOne(
+          { _id: deletedComment.parentCommentId },
+          [
+            {
+              $set: {
+                replyCount: {
+                  $max: [{ $subtract: [{ $ifNull: ["$replyCount", 0] }, 1] }, 0],
+                },
+              },
+            },
+          ]
+        );
+      }
+    }
 
     // Decrement denormalized count on the parent entity (never below 0)
-    try {
-      const totalToRemove = 1 + repliesCount;
+    if (!hasReplies) {
+      try {
       const decrementStage = [
         {
           $set: {
             commentCount: {
-              $max: [{ $subtract: ["$commentCount", totalToRemove] }, 0],
+              $max: [{ $subtract: ["$commentCount", 1] }, 0],
             },
           },
         },
@@ -117,11 +159,15 @@ export async function DELETE(req, { params }) {
         syncListIndexedState(comment.entityId).catch(() => {});
         refreshEntityHotScore(UnifiedList, comment.entityId).catch(() => {});
       }
-    } catch (countErr) {
-      console.error("Error decrementing comment count:", countErr);
+      } catch (countErr) {
+        console.error("Error decrementing comment count:", countErr);
+      }
     }
 
-    return NextResponse.json({ success: true }, { status: 200 });
+    return NextResponse.json(
+      { success: true, softDeleted: hasReplies, deletedCount: hasReplies ? 0 : 1 },
+      { status: 200 }
+    );
   } catch (err) {
     console.error("Error deleting comment:", err);
     return NextResponse.json(

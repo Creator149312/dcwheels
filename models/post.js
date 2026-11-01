@@ -137,6 +137,11 @@ const postSchema = new Schema(
       image: String,
       siteName: String,
     },
+
+    sourceUrl: { type: String, default: null },
+    sourceKey: { type: String, default: null },
+    automationKey: { type: String, default: null },
+    expiresAt: { type: Date, default: null },
     
     // Optional poll
     hasPoll: {
@@ -230,6 +235,20 @@ const postSchema = new Schema(
   { timestamps: true }
 );
 
+function excludeExpiredPosts() {
+  if (this.getOptions().includeExpired) return;
+  this.and([
+    {
+      $or: [
+        { expiresAt: null },
+        { expiresAt: { $gt: new Date() } },
+      ],
+    },
+  ]);
+}
+
+postSchema.pre(["find", "findOne", "findOneAndUpdate", "countDocuments"], excludeExpiredPosts);
+
 /**
  * Automate truncation flag: 180 chars is the threshold for the "See More" UI.
  */
@@ -261,6 +280,13 @@ postSchema.pre("save", function (next) {
 
 // Indexes for common queries
 postSchema.index({ userId: 1, createdAt: -1 });
+postSchema.index(
+  { automationKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { automationKey: { $type: "string" } },
+  }
+);
 
 // PARTIAL INDEXES (Top-tier optimization used by X/Threads): 
 // These indexes only include "live" public content. They are smaller, faster, 

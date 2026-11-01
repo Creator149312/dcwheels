@@ -158,6 +158,7 @@ export default function CommentsPanel({
           parentCommentId: parentId,
         }),
       });
+      if (!res.ok) throw new Error("Failed to post reply");
       const saved = await res.json();
       setComments((prev) =>
         prev.map((c) =>
@@ -214,37 +215,49 @@ export default function CommentsPanel({
   };
 
   const handleDelete = async (commentId) => {
-    // Determine if it's a top-level comment or a reply
-    const isTopLevel = comments.some((c) => String(c._id) === String(commentId));
-    let repliesCount = 0;
-
-    if (isTopLevel) {
-      const target = comments.find((c) => String(c._id) === String(commentId));
-      repliesCount = target.replyCount || 0;
-      setComments((prev) => prev.filter((c) => String(c._id) !== String(commentId)));
-    } else {
-      setComments((prev) =>
-        prev.map((c) => ({
-          ...c,
-          replies: (c.replies || []).filter((r) => String(r._id) !== String(commentId)),
-          replyCount: c.replies?.some((r) => String(r._id) === String(commentId))
-            ? Math.max((c.replyCount || 1) - 1, 0)
-            : c.replyCount,
-        }))
-      );
-    }
-
-    // Update global count
-    onCountChange?.((prev) => Math.max(prev - 1 - repliesCount, 0));
-
     try {
       const res = await fetch(`/api/comments/${commentId}`, {
         method: "DELETE",
       });
       if (!res.ok) throw new Error("Failed to delete comment");
+      const result = await res.json();
+      const isTopLevel = comments.some((c) => String(c._id) === String(commentId));
+
+      if (result.softDeleted) {
+        setComments((prev) =>
+          prev.map((comment) => {
+            if (String(comment._id) === String(commentId)) {
+              return { ...comment, text: "[Deleted]", isDeleted: true, userId: null };
+            }
+            return {
+              ...comment,
+              replies: (comment.replies || []).map((reply) =>
+                String(reply._id) === String(commentId)
+                  ? { ...reply, text: "[Deleted]", isDeleted: true, userId: null }
+                  : reply
+              ),
+            };
+          })
+        );
+      } else if (isTopLevel) {
+        setComments((prev) => prev.filter((c) => String(c._id) !== String(commentId)));
+      } else {
+        setComments((prev) =>
+          prev.map((comment) => ({
+            ...comment,
+            replies: (comment.replies || []).filter((reply) => String(reply._id) !== String(commentId)),
+            replyCount: (comment.replies || []).some((reply) => String(reply._id) === String(commentId))
+              ? Math.max((comment.replyCount || 1) - 1, 0)
+              : comment.replyCount,
+          }))
+        );
+      }
+
+      if (!result.softDeleted) {
+        onCountChange?.((prev) => Math.max(prev - 1, 0));
+      }
     } catch (err) {
       console.error(err);
-      // Optional: re-fetch if failed, though UI already updated
     }
   };
 

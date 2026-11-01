@@ -7,6 +7,7 @@ import Navbar from "@components/navbar/Navbar";
 import MobileNavChrome from "@components/MobileNavChrome";
 import LeftSidebar from "@components/LeftSidebar";
 import AdaptiveLeaderBoardAds from "./ads/AdaptiveLeaderBoardAds";
+import AudienceTracker from "@components/AudienceTracker";
 import { useScrollRestoration } from "@/hooks/useScrollRestoration";
 
 // Only needed on lg+ screens — mobile users never download this
@@ -30,6 +31,7 @@ export default function LayoutShell({ children }) {
   return (
     <div className="min-h-screen bg-background">
       <Navbar onToggleSidebar={toggleSidebar} />
+      <AudienceTracker />
       <MobileNavChrome onToggleSidebar={toggleSidebar} />
       <LeftSidebar isOpen={isSidebarOpen} onClose={closeSidebar} />
 

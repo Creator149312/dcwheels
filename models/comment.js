@@ -33,6 +33,9 @@ const CommentSchema = new Schema(
       ref: "Comment",
       default: null,
     },
+
+    replyCount: { type: Number, default: 0, min: 0 },
+    isDeleted: { type: Boolean, default: false, index: true },
   },
   { timestamps: true }
 );

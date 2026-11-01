@@ -2,8 +2,8 @@
  * AI Topic Post Bot v2 — Memory-Guided, Two-Step Chain-of-Thought
  *
  * Reads post-generation strategy memory files per TopicPage type,
- * uses them as context for OpenAI to generate 5 human-sounding posts
- * per type (anime, movie, game, character) — 20 posts total.
+ * uses them as context for OpenAI to generate up to 20 posts total by default.
+ * Pass --count N to set a smaller total; --publish writes the generated posts.
  */
 
 import mongoose from "mongoose";
@@ -12,6 +12,7 @@ import OpenAI from "openai";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { publishAutomatedPosts } from "../lib/automatedPostPublisher.mjs";
 
 dotenv.config();
 
@@ -21,11 +22,36 @@ const MONGODB_URI = process.env.MONGODB_URI;
 const SYSTEM_USER_EMAIL = process.env.SYSTEM_USER_ID || "gauravsingh9314@gmail.com";
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
 
-// How many posts to generate per type
-const POSTS_PER_TYPE = 5;
-
 // Types to run (order matters for console readability)
 const TOPIC_TYPES = ["anime", "movie", "game", "character"];
+const DEFAULT_POST_COUNT = 20;
+const MAX_POST_COUNT = 20;
+
+function getRequestedPostCount(args) {
+  const countIndex = args.findIndex((arg) => arg === "--count");
+  const inlineCount = args.find((arg) => arg.startsWith("--count="));
+  const rawCount = inlineCount
+    ? inlineCount.slice("--count=".length)
+    : countIndex >= 0
+      ? args[countIndex + 1]
+      : null;
+
+  if (rawCount === null) return DEFAULT_POST_COUNT;
+
+  const count = Number(rawCount);
+  if (!Number.isInteger(count) || count < 1 || count > MAX_POST_COUNT) {
+    throw new Error(`--count must be a whole number from 1 to ${MAX_POST_COUNT}`);
+  }
+  return count;
+}
+
+let REQUESTED_POST_COUNT;
+try {
+  REQUESTED_POST_COUNT = getRequestedPostCount(process.argv.slice(2));
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
 
 // Where the memory strategy files live
 const MEMORY_DIR = path.join(
@@ -163,20 +189,25 @@ async function runBot() {
 
     const allNewPosts = [];
 
-    for (const type of TOPIC_TYPES) {
+    for (const [typeIndex, type] of TOPIC_TYPES.entries()) {
+      const postsForType =
+        Math.floor(REQUESTED_POST_COUNT / TOPIC_TYPES.length) +
+        (typeIndex < REQUESTED_POST_COUNT % TOPIC_TYPES.length ? 1 : 0);
+      if (postsForType === 0) continue;
+
       console.log(`\n${"═".repeat(55)}`);
-      console.log(`  Type: ${type.toUpperCase()} — generating ${POSTS_PER_TYPE} posts`);
+      console.log(`  Type: ${type.toUpperCase()} — generating up to ${postsForType} posts`);
       console.log(`${"═".repeat(55)}`);
 
       // Load the strategy memory file for this type
       const memoryContext = loadMemory(type);
 
-      // Fetch POSTS_PER_TYPE unique random TopicPages of this type
+      // Fetch unique random TopicPages for this type's share of the total.
       const topics = await db
         .collection("topicpages")
         .aggregate([
           { $match: { type, cover: { $exists: true, $ne: null } } },
-          { $sample: { size: POSTS_PER_TYPE } },
+          { $sample: { size: postsForType } },
         ])
         .toArray();
 
@@ -196,6 +227,9 @@ async function runBot() {
             userId: botUser._id,
             authorName: botUser.name || botUser.username || "Spinpapa Fan",
             authorImage: botUser.image,
+            sourceKey: `ai-topic:${type}:${topic._id}`,
+            sourceUrl: topic.slug ? `/${type}/${topic.slug}` : null,
+            expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
             title: postData.title,
             content: postData.content,
             tags: [type, "discussion", postData.category?.toLowerCase().replace(/\s+/g, "-") || "debate"],
@@ -223,14 +257,14 @@ async function runBot() {
       }
     }
 
-    // Insert everything at once
+    // Preview by default. Publishing requires an explicit --publish flag.
     if (allNewPosts.length > 0) {
-      const result = await db
-        .collection("posts")
-        .insertMany(allNewPosts.reverse());
-      console.log(
-        `\n\n🎉 Done! Injected ${result.insertedCount} posts into the Global Feed.`
-      );
+      const dryRun = !process.argv.includes("--publish");
+      const result = await publishAutomatedPosts(db, allNewPosts.reverse(), { dryRun });
+      console.log(`\n${dryRun ? "DRY RUN" : "PUBLISHED"}: ${result.insertedCount} inserted, ${result.duplicates} duplicates.`);
+      result.posts.forEach((post) => {
+        console.log(`  [${post.status}] ${post.content.slice(0, 120)} | ${post.sourceUrl}`);
+      });
     } else {
       console.log("\nNo posts generated.");
     }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import Image from "next/image";
+import Link from "next/link";
 
 const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
 const TYPES = ["all", "anime", "movie", "game", "character"];
@@ -189,6 +190,9 @@ export default function PostGeneratorPage() {
             Generate community posts for TopicPages that have no content yet.
           </p>
         </div>
+        <Link href="/dashboard/admin/audience" className="text-sm font-semibold text-primary hover:underline">
+          Audience baseline
+        </Link>
         {stage !== "list" && (
           <button
             onClick={() => { setStage("list"); setDrafts([]); setActiveTopic(null); setPublishResult(null); fetchTopics(1, false); }}

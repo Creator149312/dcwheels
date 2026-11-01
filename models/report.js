@@ -3,8 +3,8 @@ import mongoose, { Schema, models } from "mongoose";
 /**
  * Report — community report against a post or comment.
  *
- * When reportCount on a target reaches AUTO_BAN_THRESHOLD (5),
- * the target author is automatically shadow-banned by the /api/report route.
+ * The /api/report route applies the threshold configured in
+ * lib/moderationPolicy.js to distinct reports on a target.
  */
 const ReportSchema = new Schema(
   {

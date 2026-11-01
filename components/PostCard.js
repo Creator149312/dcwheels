@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -12,6 +12,7 @@ import { Zap, MoreHorizontal, ChevronRight, Disc3, Film, Gamepad2, Tv, User, Lay
 import StatsBar from "@app/(content)/[type]/StatsBar";
 import ContentRefCard from "@components/ContentRefCard";
 import DilemmaViewer from "@components/DilemmaViewer";
+import { observePostImpression } from "@components/postImpressionTracker";
 
 const ENTITY_TYPE_ICONS = {
   wheel: Disc3,
@@ -82,13 +83,15 @@ const UniversalCommentsSection = dynamic(() => import("@components/UniversalComm
  * Handles both statement posts and polls
  */
 function PostCard({ post, defaultOpenComments = false, currentContextId = null }) {
+  const articleRef = useRef(null);
   const router = useRouter();
-  const { data: session } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
   const openLoginPrompt = useLoginPrompt();
   const [showComments, setShowComments] = useState(defaultOpenComments);
   const [commentCount, setCommentCount] = useState(post.commentCount || 0);
   const [showSpinModal, setShowSpinModal] = useState(false);
   const [defendPrompt, setDefendPrompt] = useState(null);
+  const [isExpired, setIsExpired] = useState(false);
 
   // Top-right post menu
   const [menuOpen, setMenuOpen] = useState(false);
@@ -107,9 +110,38 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null }
   const isOwnPost =
     (session?.user?.id && post.userId && String(session.user.id) === String(post.userId)) ||
     (session?.user?.name && post.authorName && session.user.name === post.authorName);
+  const isSignedInAuthor =
+    session?.user?.id && post.userId && String(session.user.id) === String(post.userId);
+
+  useEffect(() => {
+    if (!post.expiresAt) return;
+    const delay = new Date(post.expiresAt).getTime() - Date.now();
+    if (delay <= 0) {
+      setIsExpired(true);
+      return;
+    }
+    const timer = setTimeout(() => setIsExpired(true), delay);
+    return () => clearTimeout(timer);
+  }, [post.expiresAt]);
+
+  useEffect(() => {
+    if (
+      sessionStatus === "loading" ||
+      isHidden ||
+      isExpired ||
+      isSignedInAuthor ||
+      post.isPublic === false ||
+      post.isDeleted ||
+      post.shadowBanned
+    ) {
+      return;
+    }
+
+    return observePostImpression(articleRef.current, postId);
+  }, [isExpired, isHidden, isSignedInAuthor, post.isDeleted, post.isPublic, post.shadowBanned, postId, sessionStatus]);
 
   // If the post is hidden (deleted by owner or hidden by user), don't render it
-  if (isHidden) return null;
+  if (isHidden || (isExpired && !isOwnPost)) return null;
 
   const rawEntities =
     Array.isArray(post.entities) && post.entities.length > 0
@@ -157,7 +189,7 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null }
   });
 
   return (
-    <article className="border-b border-border/40 bg-card/60 dark:bg-muted/20 sm:shadow-2xs py-4 sm:border sm:border-border/60 sm:rounded-2xl sm:px-5 sm:py-6 transition-all duration-200 hover:bg-card hover:shadow-xs dark:hover:bg-muted/30 sm:mb-0">
+    <article ref={articleRef} className="border-b border-border/40 bg-card/60 dark:bg-muted/20 sm:shadow-2xs py-4 sm:border sm:border-border/60 sm:rounded-2xl sm:px-5 sm:py-6 transition-all duration-200 hover:bg-card hover:shadow-xs dark:hover:bg-muted/30 sm:mb-0">
       {/* Header: Author + Time */}
       <div className="flex items-center justify-between gap-2 mb-3 px-4 sm:px-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -397,6 +429,19 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null }
         Discovery Optimized: Only show tag pills for tags that are NOT already present in the text body.
         This provides categorization without redundancy.
       */}
+      {post.sourceUrl && (
+        <div className="mb-3 px-4 text-xs text-muted-foreground sm:px-0">
+          <Link
+            href={post.sourceUrl}
+            target={post.sourceUrl.startsWith("/") ? undefined : "_blank"}
+            rel={post.sourceUrl.startsWith("/") ? undefined : "noopener noreferrer"}
+            className="font-semibold text-primary hover:underline"
+            onClick={(event) => event.stopPropagation()}
+          >
+            Source
+          </Link>
+        </div>
+      )}
       {visibleTags.length > 0 && (
         <div className="mb-4 flex flex-wrap gap-1.5 px-4 sm:px-0">
           {visibleTags.slice(0, 3).map((tag) => (

@@ -22,7 +22,8 @@ export default function CommentItem({
   onDelete,
   fetchReplies,
 }) {
-  const usernameRaw = comment.userId?.name || "User";
+  const isDeleted = comment.isDeleted === true;
+  const usernameRaw = isDeleted ? "Deleted" : comment.userId?.name || "User";
   const username = usernameRaw.includes("@") ? usernameRaw.split("@")[0] : usernameRaw;
   const initials = username.charAt(0).toUpperCase();
 
@@ -73,7 +74,7 @@ export default function CommentItem({
             </div>
 
             {/* Actions Dropdown */}
-            {(isAuthor || !isAuthor) && (
+            {!isDeleted && (isAuthor || !isAuthor) && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button className="p-1 rounded-full hover:bg-muted text-muted-foreground/60 hover:text-foreground transition-colors">
@@ -90,7 +91,7 @@ export default function CommentItem({
                       <DropdownMenuItem
                         className="text-destructive focus:text-destructive"
                         onClick={() => {
-                          if (window.confirm("Delete this comment permanently?")) {
+                          if (window.confirm("Delete this comment?")) {
                             onDelete(comment._id);
                           }
                         }}
@@ -133,14 +134,14 @@ export default function CommentItem({
               />
             </div>
           ) : (
-            <div className="mt-0.5 text-sm text-foreground leading-relaxed break-words">
-              {comment.text}
+            <div className={`mt-0.5 text-sm leading-relaxed break-words ${isDeleted ? "italic text-muted-foreground" : "text-foreground"}`}>
+              {isDeleted ? "[Deleted]" : comment.text}
             </div>
           )}
 
           <div className="flex gap-4 mt-2 items-center">
             {/* Reply action */}
-            {comment.parentCommentId == null && (
+            {comment.parentCommentId == null && !isDeleted && (
               <button
                 className="text-xs font-bold text-muted-foreground/80 hover:text-primary transition-colors"
                 onClick={() => setIsReplying(!isReplying)}

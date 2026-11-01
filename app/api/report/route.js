@@ -8,10 +8,7 @@ import Comment from "@models/comment";
 import User from "@models/user";
 import { sessionUserId } from "@utils/SessionData";
 import { shadowBanUser } from "@lib/shadowBan";
-
-// Auto-ban threshold: if a single piece of content accumulates this many
-// distinct reports it is shadow-banned immediately without admin review.
-const AUTO_BAN_THRESHOLD = 10;
+import { AUTO_BAN_THRESHOLD } from "@lib/moderationPolicy";
 
 const VALID_REASONS = ["spam", "harassment", "nsfw", "misinformation", "other"];
 
@@ -50,13 +47,16 @@ export async function POST(req) {
     let authorId = null;
 
     if (targetType === "post") {
-      const post = await Post.findById(targetId).select("title userId").lean();
+      const post = await Post.findById(targetId).select("content userId").lean();
       if (!post) return NextResponse.json({ message: "Post not found" }, { status: 404 });
-      contentSnapshot = post.title?.slice(0, 500) || "";
+      contentSnapshot = post.content?.slice(0, 500) || "";
       authorId = post.userId;
     } else {
       const comment = await Comment.findById(targetId).select("text userId").lean();
       if (!comment) return NextResponse.json({ message: "Comment not found" }, { status: 404 });
+      if (comment.isDeleted) {
+        return NextResponse.json({ message: "Deleted comments cannot be reported" }, { status: 410 });
+      }
       contentSnapshot = comment.text?.slice(0, 500) || "";
       authorId = comment.userId;
     }
