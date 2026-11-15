@@ -4,12 +4,14 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "../auth/[...nextauth]/route"; // adjust path if needed
 import { connectMongoDB } from "@/lib/mongodb";
 import Follow from "@/models/follow";
+import Community from "@/models/community";
 import User from "@/models/user";
 import { sessionUserId } from "@/utils/SessionData";
 import mongoose from "mongoose";
 import { checkRateLimit, getIpFromRequest, rateLimitResponse } from "@lib/rateLimit";
+import { revalidateTag } from "next/cache";
 
-const SUPPORTED_ENTITY_TYPES = ["group", "user", "topicpage", "tag"];
+const SUPPORTED_ENTITY_TYPES = ["group", "user", "topicpage", "tag", "community"];
 
 function normaliseTag(tag) {
   return typeof tag === "string"
@@ -29,11 +31,17 @@ function normaliseEntity(entityType, entityId) {
 
   const raw = String(entityId || "").trim();
   if (!raw) return null;
+  if (type === "community" && !mongoose.Types.ObjectId.isValid(raw)) return null;
   const id = mongoose.Types.ObjectId.isValid(raw)
     ? new mongoose.Types.ObjectId(raw)
     : raw;
 
   return { entityType: type, entityId: id };
+}
+
+async function isFollowableCommunity(entity) {
+  if (entity.entityType !== "community") return true;
+  return Boolean(await Community.exists({ _id: entity.entityId, status: "active" }));
 }
 
 export async function GET(req) {
@@ -53,12 +61,18 @@ export async function GET(req) {
     if (!normalised) {
       return NextResponse.json({ error: "Invalid entityType or entityId" }, { status: 400 });
     }
+    if (!(await isFollowableCommunity(normalised))) {
+      return NextResponse.json({ error: "Community not found" }, { status: 404 });
+    }
 
     const followerCount = await Follow.countDocuments(normalised);
 
     const userId = await sessionUserId();
     if (!userId) {
-      return NextResponse.json({ isFollowing: false, followerCount }, { status: 200 });
+      return NextResponse.json(
+        { isFollowing: false, followerCount },
+        { status: 200, headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" } }
+      );
     }
 
     const existingFollow = await Follow.findOne({
@@ -69,7 +83,7 @@ export async function GET(req) {
 
     return NextResponse.json(
       { isFollowing: !!existingFollow, followerCount },
-      { status: 200 }
+      { status: 200, headers: { "Cache-Control": "private, no-store" } }
     );
   } catch (err) {
     console.error("Follow API GET error:", err);
@@ -100,6 +114,9 @@ export async function POST(req) {
         { error: "Invalid entityId or entityType" },
         { status: 400 }
       );
+    }
+    if (!(await isFollowableCommunity(normalised))) {
+      return NextResponse.json({ error: "Community not found" }, { status: 404 });
     }
 
     const userId = await sessionUserId();
@@ -147,6 +164,11 @@ export async function POST(req) {
       entityId: normalised.entityId,
       entityType: normalised.entityType,
     });
+    if (normalised.entityType === "community") {
+      revalidateTag("community-recommendations");
+    } else if (normalised.entityType === "user") {
+      revalidateTag(`profile-${String(normalised.entityId)}`);
+    }
 
     return NextResponse.json({ isFollowing, followerCount }, { status: 200 });
   } catch (err) {

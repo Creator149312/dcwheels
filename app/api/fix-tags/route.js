@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@app/api/auth/[...nextauth]/route";
-import { isAdminSession } from "@utils/auth/isAdmin";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 import { connectMongoDB } from "@/lib/mongodb";
 import Wheel from "@models/wheel";
 import OpenAI from "openai";
@@ -159,7 +159,7 @@ const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 export async function POST(req) {
   const session = await getServerSession(authOptions);
-  if (!isAdminSession(session)) {
+  if (!(await requireAdminSession(session))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

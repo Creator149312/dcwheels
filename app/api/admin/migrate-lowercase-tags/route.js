@@ -22,7 +22,7 @@
  *   action=verify              Final sanity check: zero uppercase tags left,
  *                              zero TopicPage duplicates left.
  *
- * Access: restricted to ADMIN_EMAIL (same pattern as other admin routes).
+ * Access: current admin session with verified MFA and a valid session version.
  */
 
 import { NextResponse } from "next/server";
@@ -31,12 +31,11 @@ import { authOptions } from "@app/api/auth/[...nextauth]/route";
 import { connectMongoDB } from "@lib/mongodb";
 import Wheel from "@models/wheel";
 import TopicPage from "@models/topicpage";
-
-const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
 async function requireAdmin() {
   const session = await getServerSession(authOptions);
-  return !!(session && session.user.email === ADMIN_EMAIL);
+  return Boolean(await requireAdminSession(session));
 }
 
 // ── Stage 1: detect TopicPage duplicates ────────────────────────────────────

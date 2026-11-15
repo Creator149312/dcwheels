@@ -4,7 +4,9 @@ import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { connectMongoDB } from "@/lib/mongodb";
 import Comment from "@models/comment";
 import User from "@models/user";
+import Page from "@models/page";
 import Post from "@models/post";
+import TopicPage from "@models/topicpage";
 import Wheel from "@models/wheel";
 import UnifiedList from "@models/unifiedlist";
 import { sessionUserId } from "@/utils/SessionData";
@@ -15,6 +17,30 @@ import { checkRateLimit, getIpFromRequest, rateLimitResponse } from "@lib/rateLi
 import { syncListIndexedState } from "@/lib/listIndexGate";
 import { validateContentSafety } from "@lib/contentSafety";
 import { refreshEntityHotScore } from "@lib/hotScore";
+import { canAccessActivityComments } from "@lib/commentVisibility";
+
+const COMMENTABLE_ACTIVITY_MODELS = {
+  post: Post,
+  question: Post,
+  wheel: Wheel,
+  uwheel: Wheel,
+  list: UnifiedList,
+};
+
+async function getCommentTarget(entityType, entityId, userId) {
+  if (entityType === "page" || entityType === "topicpage") {
+    const Model = entityType === "page" ? Page : TopicPage;
+    return (await Model.exists({ _id: entityId })) ? { isPublic: true } : null;
+  }
+
+  const Model = COMMENTABLE_ACTIVITY_MODELS[entityType];
+  if (!Model) return null;
+
+  const activity = await Model.findById(entityId)
+    .select("userId isPublic isDeleted shadowBanned expiresAt")
+    .lean();
+  return canAccessActivityComments(activity, userId) ? activity : null;
+}
 
 // ✅ Create a new comment or reply
 export async function POST(req) {
@@ -55,6 +81,11 @@ export async function POST(req) {
     const userId = await sessionUserId();
     if (!userId) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    const commentTarget = await getCommentTarget(entityType, entityId, userId);
+    if (!commentTarget) {
+      return NextResponse.json({ error: "Activity not found" }, { status: 404 });
     }
 
     let parentComment = null;
@@ -184,17 +215,15 @@ export async function POST(req) {
       } else {
         // It's a COMMENT on a Post or Wheel
         if (entityType === "post") {
-          const post = await Post.findById(entityId).select("userId").lean();
-          if (post?.userId) {
-            recipientId = post.userId;
+          if (commentTarget?.userId) {
+            recipientId = commentTarget.userId;
             link = `/posts/${entityId}`;
             modelStr = "Post";
           }
         } else if (entityType === "wheel" || entityType === "uwheel") {
-          const wheel = await Wheel.findById(entityId).select("userId urlEndpoint").lean();
-          if (wheel?.userId) {
-            recipientId = wheel.userId;
-            link = wheel.urlEndpoint ? `/${wheel.urlEndpoint}` : `/wheels/${entityId}`;
+          if (commentTarget?.userId) {
+            recipientId = commentTarget.userId;
+            link = commentTarget.urlEndpoint ? `/${commentTarget.urlEndpoint}` : `/wheels/${entityId}`;
             modelStr = "Wheel";
           }
         }
@@ -245,6 +274,19 @@ export async function GET(req) {
       );
     }
 
+    if (!Comment.schema.path("entityType").enumValues.includes(entityType) || !mongoose.isValidObjectId(entityId)) {
+      return NextResponse.json({ error: "Invalid entity type or ID" }, { status: 400 });
+    }
+
+    if (parentCommentId && parentCommentId !== "null" && !mongoose.isValidObjectId(parentCommentId)) {
+      return NextResponse.json({ error: "Invalid parentCommentId" }, { status: 400 });
+    }
+
+    const viewerId = await sessionUserId();
+    if (!(await getCommentTarget(entityType, entityId, viewerId))) {
+      return NextResponse.json({ error: "Activity not found" }, { status: 404 });
+    }
+
     // Replies for a specific parent: plain find
     if (parentCommentId && parentCommentId !== "null") {
       const replies = await Comment.find({
@@ -260,7 +302,10 @@ export async function GET(req) {
         reply.isDeleted ? { ...reply, userId: null } : reply
       );
 
-      return NextResponse.json(visibleReplies, { status: 200 });
+      return NextResponse.json(visibleReplies, {
+        status: 200,
+        headers: { "Cache-Control": "private, no-store" },
+      });
     }
 
     // Top-level comments with replyCount + populated user, in a SINGLE
@@ -317,7 +362,10 @@ export async function GET(req) {
         { $project: { replies: 0, user: 0 } },
       ]);
 
-      return NextResponse.json(merged, { status: 200 });
+      return NextResponse.json(merged, {
+        status: 200,
+        headers: { "Cache-Control": "private, no-store" },
+      });
     }
 
     return NextResponse.json(

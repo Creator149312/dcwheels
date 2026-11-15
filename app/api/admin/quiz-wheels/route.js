@@ -20,14 +20,11 @@ import User from "@models/user";
 import Page from "@models/page";
 import { slugify } from "@lib/slug";
 import mongoose from "mongoose";
-
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "gauravsingh9314@gmail.com";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
 async function requireAdmin() {
   const session = await getServerSession(authOptions);
-  if (!session?.user) return false;
-  if (session.user.role === "admin") return true;
-  return session.user.email === ADMIN_EMAIL;
+  return Boolean(await requireAdminSession(session));
 }
 
 const DEFAULT_WHEEL_DATA = {

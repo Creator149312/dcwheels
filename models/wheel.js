@@ -41,6 +41,15 @@ const wheelSchema = new Schema(
       index: true,
       required: true,
     },
+    communityId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Community',
+      default: null,
+    },
+    excludedFromCommunityIds: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Community" }],
+      default: [],
+    },
     authorHandle: {
       type: String,
       index: true,
@@ -155,6 +164,7 @@ const wheelSchema = new Schema(
     // (bot-filtered, no auth required — a more accurate signal than auth-only visit logs)
     likeCount: { type: Number, default: 0 }, // denormalized from Reaction; kept here for fast index-based sorting
     commentCount: { type: Number, default: 0, min: 0 }, // denormalized from Comment; kept here for fast feed/page reads
+    shareCount: { type: Number, default: 0, min: 0 },
     // SEO & Content fields from legacy Page model
     content: [{ type: Object, default: {} }],
     indexed: { type: Boolean, default: false },
@@ -203,6 +213,11 @@ wheelSchema.index({ slug: 1 }, { sparse: true });
 // SCALING: Compound indexes for high-traffic filtering & sorting
 wheelSchema.index({ userId: 1, isPublic: 1, createdAt: -1 });
 wheelSchema.index({ tags: 1, isPublic: 1, likeCount: -1 });
+
+wheelSchema.index(
+  { communityId: 1, isPublic: 1, hotScore: -1, _id: -1 },
+  { partialFilterExpression: { isDeleted: false, isPublic: true } }
+);
 
 // Partial compound for chronological tag/topic feeds (used by the universal feed).
 // Sortable from the index; skips deleted/private wheels at the index level.

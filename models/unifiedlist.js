@@ -73,6 +73,21 @@ ListItemSchema.pre("validate", function (next) {
 const ListSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    communityId: { type: Schema.Types.ObjectId, ref: "Community", default: null },
+    excludedFromCommunityIds: {
+      type: [{ type: Schema.Types.ObjectId, ref: "Community" }],
+      default: [],
+    },
+    relatedTopics: {
+      type: [
+        {
+          type: { type: String, enum: ["anime", "movie", "game", "character", "custom"] },
+          id: String,
+          _id: false,
+        },
+      ],
+      default: [],
+    },
 
     // Final canonical name
     name: { type: String, required: true, trim: true, maxlength: 100 },
@@ -161,6 +176,7 @@ const ListSchema = new Schema(
 
     commentCount: { type: Number, default: 0, min: 0 }, // denormalized from Comment; kept here for fast feed/page reads
     likeCount: { type: Number, default: 0, min: 0 }, // denormalized from Reaction; kept here for fast feed/page reads
+    shareCount: { type: Number, default: 0, min: 0 },
 
     // SEO & Unified Routing
     slug: {
@@ -199,6 +215,11 @@ ListSchema.index(
   { partialFilterExpression: { isDeleted: false, isSystem: false, isPublic: true } }
 );
 ListSchema.index({ tags: 1 });
+ListSchema.index({ "relatedTopics.type": 1, "relatedTopics.id": 1 });
+ListSchema.index(
+  { communityId: 1, isPublic: 1, hotScore: -1, _id: -1 },
+  { partialFilterExpression: { isDeleted: false, isPublic: true } }
+);
 ListSchema.index(
   { "forkedFrom.listId": 1 },
   { partialFilterExpression: { "forkedFrom.listId": { $type: "objectId" } } }

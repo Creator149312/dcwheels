@@ -17,7 +17,11 @@ export async function GET() {
     .lean();
 
   const wheelIds = visits.map(v => v.wheelId);
-  const wheels = await Wheel.find({ _id: { $in: wheelIds } })
+  const wheels = await Wheel.find({
+    _id: { $in: wheelIds },
+    isDeleted: { $ne: true },
+    $or: [{ isPublic: { $ne: false } }, { userId }],
+  })
     .select("title _id")
     .lean();
 
@@ -26,5 +30,8 @@ export async function GET() {
     .map(v => byId.get(String(v.wheelId)))
     .filter(Boolean);
 
-  return NextResponse.json({ history });
+  return NextResponse.json(
+    { history },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }

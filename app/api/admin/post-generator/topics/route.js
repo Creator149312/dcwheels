@@ -3,8 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@app/api/auth/[...nextauth]/route";
 import { connectMongoDB } from "@lib/mongodb";
 import mongoose from "mongoose";
-
-const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
 /**
  * GET /api/admin/post-generator/topics
@@ -15,7 +14,7 @@ const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
 export async function GET(req) {
   try {
     const session = await getServerSession(authOptions);
-    if (session?.user?.email !== ADMIN_EMAIL) {
+    if (!(await requireAdminSession(session))) {
       return NextResponse.json({ message: "Forbidden" }, { status: 403 });
     }
 

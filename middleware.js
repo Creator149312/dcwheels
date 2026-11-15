@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { shouldRejectRequestOrigin } from "@lib/requestOrigin";
 
 export const GUEST_COOKIE_NAME = "sp_guest_id";
 const ONE_YEAR_SECONDS = 365 * 24 * 60 * 60;
@@ -8,6 +9,16 @@ const ONE_YEAR_SECONDS = 365 * 24 * 60 * 60;
  * Ensures zero-friction interactions (polls, spins, affinity signals) without requiring signup.
  */
 export function middleware(request) {
+  if (
+    shouldRejectRequestOrigin(
+      request.method,
+      request.nextUrl.pathname,
+      request.headers.get("origin")
+    )
+  ) {
+    return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
+  }
+
   const response = NextResponse.next();
 
   const existingGuestId = request.cookies.get(GUEST_COOKIE_NAME)?.value;

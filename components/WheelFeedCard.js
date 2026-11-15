@@ -4,17 +4,22 @@ import { memo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useSession } from "next-auth/react";
+import { useLoginPrompt } from "@app/LoginPromptProvider";
 import { timeAgo } from "@utils/HelperFunctions";
-import { Play } from "lucide-react";
+import { Play, ChevronRight, Users, MessageCircle } from "lucide-react";
 import WheelMenu from "./WheelMenu";
 import { getWheelUrl } from "@utils/UrlHandler";
+import ReactionButton from "@components/ReactionButton";
+import SharePopup from "@components/SharePopup";
+import RemixButton from "@components/RemixButton";
 
 /**
  * WheelFeedCard — renders a full-width social feed card for a wheel.
  * Mimics the look of PostCard to sit interchangeably in the same stream.
  */
-function WheelFeedCard({ wheel }) {
+function WheelFeedCard({ wheel, currentCommunityId = null }) {
   const { data: session } = useSession();
+  const openLoginPrompt = useLoginPrompt();
   const [isHidden, setIsHidden] = useState(false);
   const [imgSrc, setImgSrc] = useState(() => {
     const full = wheel.wheelPreview || null;
@@ -33,6 +38,11 @@ function WheelFeedCard({ wheel }) {
     : authorNameRaw;
 
   const isOwner = session?.user?.username === authorHandle || session?.user?.name === authorNameRaw;
+  const showCommunityBadge = Boolean(
+    wheel.community?.slug &&
+      wheel.community?.name &&
+      String(wheel.community.id || wheel.communityId || "") !== String(currentCommunityId || "")
+  );
 
   const firstLetter = authorName.charAt(0).toUpperCase();
 
@@ -42,7 +52,7 @@ function WheelFeedCard({ wheel }) {
   if (isHidden) return null;
 
   return (
-    <div className="border-b border-border/40 bg-card/60 dark:bg-muted/20 sm:shadow-2xs py-3 sm:border sm:border-border/60 sm:rounded-2xl sm:px-5 sm:py-4 sm:mb-0">
+    <article className="border-b border-border/40 bg-card/60 dark:bg-muted/20 sm:shadow-2xs py-4 sm:border sm:border-border/60 sm:rounded-2xl sm:px-5 sm:py-5 transition-all duration-200 hover:bg-card hover:shadow-xs dark:hover:bg-muted/30 sm:mb-0">
       {/* Header: Author + Time + Menu */}
       <div className="flex items-center justify-between gap-2 mb-2 px-4 sm:px-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -58,6 +68,19 @@ function WheelFeedCard({ wheel }) {
               >
                 {authorName}
               </Link>
+              {showCommunityBadge && (
+                <>
+                  <ChevronRight size={14} className="text-muted-foreground/50 shrink-0 -mx-0.5" />
+                  <Link
+                    href={`/communities/${wheel.community.slug}`}
+                    className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/15 transition truncate max-w-[140px] sm:max-w-[180px]"
+                    title={`In ${wheel.community.name}`}
+                  >
+                    <Users size={11} className="shrink-0" />
+                    <span className="truncate">{wheel.community.name}</span>
+                  </Link>
+                </>
+              )}
               <span className="text-xs text-muted-foreground/40">•</span>
               <span className="text-xs font-semibold text-muted-foreground/60 whitespace-nowrap">
                 {timeAgo(wheel.createdAt)}
@@ -152,7 +175,47 @@ function WheelFeedCard({ wheel }) {
           ))}
         </div>
       )}
-    </div>
+
+      {/* Unified Engagement Footer: Like, Comment, Share */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-3 mt-2 px-4 sm:px-0">
+        <div className="flex items-center gap-2">
+          <ReactionButton
+            entityType="uwheel"
+            entityId={wheel._id || wheel.id}
+            reactionType="like"
+            initialCount={wheel.likeCount || 0}
+            reactedByCurrentUser={false}
+            isLoggedIn={!!session}
+            openLoginPrompt={openLoginPrompt}
+          />
+
+          <Link
+            href={wheelUrl}
+            aria-label={wheel.commentCount > 0 ? `${wheel.commentCount} comments` : "Comment"}
+            className="flex min-h-[34px] sm:min-h-[36px] md:h-9 items-center gap-1.5 rounded-full border border-border bg-muted/60 hover:bg-muted px-2.5 sm:px-3 py-1.5 text-sm font-medium leading-none text-foreground shadow-xs transition"
+          >
+            <MessageCircle size={15} />
+            {wheel.commentCount > 0 && (
+              <span className="text-xs sm:text-sm font-semibold tabular-nums">
+                {wheel.commentCount}
+              </span>
+            )}
+          </Link>
+
+          <SharePopup
+            variant="buttoned"
+            url={wheelUrl}
+            activityType="wheel"
+            activityId={wheel._id || wheel.id}
+          />
+        </div>
+
+        <RemixButton
+          href={`/wheels/create?remix=${encodeURIComponent(wheel._id || wheel.id)}`}
+          title="Remix and customize your own wheel"
+        />
+      </div>
+    </article>
   );
 }
 

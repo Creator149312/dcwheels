@@ -12,6 +12,7 @@ import { validateContentSafety, validateWheelSegmentsSafety } from "@lib/content
 import { calculateDiffRatio } from "@lib/contentDiff";
 import TopicPage from "@models/topicpage";
 import { normalizeTag } from "@lib/slug";
+import { inferActivityCommunityId, resolveActivityCommunityId } from "@lib/activityCommunity";
 
 // Strip base64 images from segment data before persisting to DB.
 // Blob URLs (https://...) are kept; data:image/... strings are removed.
@@ -45,7 +46,7 @@ export async function POST(request) {
       return NextResponse.json({ error: "Invalid session: missing user id" }, { status: 401 });
     }
 
-    const { title, description, data, wheelData, relatedTopics, tags, type, forkedFromWheelId } =
+    const { title, description, data, wheelData, relatedTopics, tags, type, forkedFromWheelId, communityId } =
       await request.json();
     let vlt = validateListTitle(title);
     let vld = validateListDescription(description);
@@ -75,6 +76,10 @@ export async function POST(request) {
 
     if (error.length === 0) {
       await connectMongoDB();
+      const communityResult = await resolveActivityCommunityId(communityId);
+      if (communityResult.error) {
+        return NextResponse.json({ error: communityResult.error }, { status: 400 });
+      }
 
       try {
         const idForSlug = new mongoose.Types.ObjectId().toString();
@@ -138,6 +143,10 @@ export async function POST(request) {
           }
         }
 
+        const resolvedCommunityId = communityId === undefined && !communityResult.communityId
+          ? await inferActivityCommunityId(relatedTopics, { tags: normalizedWheelTags })
+          : communityResult.communityId;
+
         const creationData = await Wheel.create({
           _id: idForSlug,
           title,
@@ -150,6 +159,7 @@ export async function POST(request) {
           wheelData,
           ...(type && ["basic", "quiz"].includes(type) ? { wheelType: type } : {}),
           relatedTopics: Array.isArray(relatedTopics) ? relatedTopics : [],
+          ...(resolvedCommunityId ? { communityId: resolvedCommunityId } : {}),
           ...(forkedFromData ? { forkedFrom: forkedFromData, diffRatio } : {}),
           // Tags are lowercased + trimmed by the schema setter; we still
           // filter out non-strings and empties here as a defensive layer

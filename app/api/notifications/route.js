@@ -48,7 +48,10 @@ export async function GET(req) {
       return notif;
     });
 
-    return NextResponse.json({ unreadCount, notifications });
+    return NextResponse.json(
+      { unreadCount, notifications },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
   } catch (error) {
     console.error("Error fetching notifications:", error);
     return NextResponse.json({ error: "Server error" }, { status: 500 });

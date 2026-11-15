@@ -3,14 +3,16 @@ import { connectMongoDB } from "@/lib/mongodb";
 import Post from "@/models/post";
 import TopicPage from "@/models/topicpage";
 import { generateAIPost } from "@/scripts/ai-generation-helper"; // We'll need to make sure this is accessible
-
-const ADMIN_EMAILS = ["admin@example.com"]; // Update with your admin emails
+import { getServerSession } from "next-auth";
+import { authOptions } from "@app/api/auth/[...nextauth]/route";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
 export async function POST(req) {
+  if (!(await requireAdminSession(await getServerSession(authOptions)))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   try {
-    // 1. Basic Auth Check (Example)
-    // You should use your existing auth session check here
-    
     const { slug, type, title, count = 1 } = await req.json();
 
     if (!slug || !type) {

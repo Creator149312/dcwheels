@@ -7,9 +7,9 @@ import { createHash } from "node:crypto";
 import mongoose from "mongoose";
 import User from "@models/user";
 import { publishAutomatedPosts } from "@lib/automatedPostPublisher.mjs";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
-const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
-const SYSTEM_USER_EMAIL = process.env.SYSTEM_USER_EMAIL || process.env.SYSTEM_USER_ID || ADMIN_EMAIL;
+const SYSTEM_USER_EMAIL = process.env.SYSTEM_USER_EMAIL || process.env.ADMIN_EMAIL;
 
 /**
  * POST /api/admin/post-generator/publish
@@ -20,7 +20,7 @@ const SYSTEM_USER_EMAIL = process.env.SYSTEM_USER_EMAIL || process.env.SYSTEM_US
 export async function POST(req) {
   try {
     const session = await getServerSession(authOptions);
-    if (session?.user?.email !== ADMIN_EMAIL) {
+    if (!(await requireAdminSession(session))) {
       return NextResponse.json({ message: "Forbidden" }, { status: 403 });
     }
 
@@ -28,6 +28,9 @@ export async function POST(req) {
 
     if (!Array.isArray(posts) || posts.length === 0 || posts.length > 30) {
       return NextResponse.json({ message: "No posts to publish" }, { status: 400 });
+    }
+    if (!SYSTEM_USER_EMAIL) {
+      return NextResponse.json({ message: "System publisher email is not configured" }, { status: 503 });
     }
 
     await connectMongoDB();

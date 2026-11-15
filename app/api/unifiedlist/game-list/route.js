@@ -13,6 +13,7 @@ import { createImmutableGlobalSlug, getListUrl } from "@utils/UrlHandler";
 import { fetchWithTimeout } from "@lib/topicPage";
 import { slugify } from "@lib/slug";
 import OpenAI from "openai";
+import { inferActivityCommunityId, resolveActivityCommunityId } from "@lib/activityCommunity";
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -188,7 +189,13 @@ export async function POST(req) {
       prompt: userPrompt,
       isPublic = true,
       listName, // optional custom title override
+      communityId,
     } = body;
+
+    const communityResult = await resolveActivityCommunityId(communityId);
+    if (communityResult.error) {
+      return NextResponse.json({ error: communityResult.error }, { status: 400 });
+    }
 
     if (!userPrompt || typeof userPrompt !== "string" || userPrompt.trim().length < 5) {
       return NextResponse.json(
@@ -271,6 +278,13 @@ export async function POST(req) {
     // ✅ 4. Create the list (Standard format; Tier Board toggle stays available)
     const idForSlug = new mongoose.Types.ObjectId().toString();
     const slug = await createImmutableGlobalSlug({ title: baseName, id: idForSlug });
+    const resolvedCommunityId = communityId === undefined && !communityResult.communityId
+      ? await inferActivityCommunityId(items.map((item) => ({
+          type: item.entityType,
+          relatedId: item.entityId,
+          slug: item.slug,
+        })))
+      : communityResult.communityId;
 
     const newList = await UnifiedList.create({
       _id: idForSlug,
@@ -282,6 +296,7 @@ export async function POST(req) {
       isPublic: typeof isPublic === "boolean" ? isPublic : true,
       slug,
       format: "standard",
+      ...(resolvedCommunityId ? { communityId: resolvedCommunityId } : {}),
     });
 
     const formatted = {

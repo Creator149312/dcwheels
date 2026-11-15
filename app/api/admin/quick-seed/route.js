@@ -5,8 +5,9 @@ import TopicPage from "@/models/topicpage";
 import Comment from "@/models/comment";
 import { generateAIPost } from "@/scripts/ai-generation-helper";
 import { generateAIComments } from "@/scripts/ai-comment-helper";
-
-const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@app/api/auth/[...nextauth]/route";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
 const PERSONAS = [
   { id: "6a49165a4e84a6766406ad59", name: "ShadowRogueX", handle: "ShadowRogueX", bio: "Edgy anime fan who loves dark themes and power scaling. Uses irony and internet slang." },
@@ -20,6 +21,10 @@ const PERSONAS = [
 ];
 
 export async function POST(req) {
+  if (!(await requireAdminSession(await getServerSession(authOptions)))) {
+    return Response.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   try {
     const { slug, type, title, count = 1, forceType } = await req.json();
 

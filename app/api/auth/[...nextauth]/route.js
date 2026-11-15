@@ -6,10 +6,11 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { validateEmail, validatePasswordLength } from "@utils/Validator";
 import apiConfig from "@utils/ApiUrlConfig";
-import { isAdminEmail } from "@utils/auth/isAdmin";
+import { isConfiguredAdminEmail } from "@lib/adminIdentity";
 import { ensureSavedListExists } from "@lib/savedList";
 import { checkActionRateLimit, clearActionRateLimit } from "@lib/rateLimit";
 import { cookies } from "next/headers";
+import { randomUUID } from "node:crypto";
 import { claimGuestVotes } from "@lib/guestClaim";
 import { GUEST_COOKIE_NAME } from "@/middleware";
 
@@ -78,6 +79,11 @@ export const authOptions = {
         try {
           let userData = await checkLogin(email, password);
           if (userData) {
+            if (isConfiguredAdminEmail(userData.email) && userData.role !== "admin") {
+              userData.role = "admin";
+              userData.sessionVersion = Number(userData.sessionVersion || 0) + 1;
+              await userData.save();
+            }
             // Successful login clears the failed-attempt counter.
             clearActionRateLimit(lockoutKey);
           }
@@ -102,14 +108,20 @@ export const authOptions = {
   },
   callbacks: {
     async jwt({ token, user, account }) {
-      // Only runs on initial sign-in (when `user` is present)
-      if (!user) return token;
+      if (!user) {
+        if (token.role === "admin" && !token.adminMfaSessionId) {
+          token.adminMfaSessionId = randomUUID();
+        }
+        return token;
+      }
 
       if (account?.provider === "credentials") {
         // credentials authorize() returns the full Mongoose document
         token.mongoId = user._id?.toString?.();
         token.username = user.username;
-        token.role = user.role || (isAdminEmail(user.email) ? "admin" : "user");
+        token.role = user.role || "user";
+        token.sessionVersion = Number(user.sessionVersion || 0);
+        token.adminMfaEnabled = Boolean(user.adminMfaEnabled);
       } else if (account?.provider === "google") {
         // signIn() already looked up/created the DB record and attached
         // mongoId + role to the user object, so prefer that. Fallback to
@@ -117,19 +129,22 @@ export const authOptions = {
         token.mongoId = user.mongoId || token.mongoId;
         token.username = user.username || token.username;
         token.role = user.role || token.role;
+        token.sessionVersion = Number(user.sessionVersion || 0);
+        token.adminMfaEnabled = Boolean(user.adminMfaEnabled);
         token.isPro = user.isPro || token.isPro || false;
 
         if (!token.mongoId) {
           try {
             await connectMongoDB();
             const dbUser = await User.findOne({ email: user.email?.toLowerCase()?.trim() })
-              .select("_id role username isPro")
+              .select("_id role username isPro sessionVersion adminMfaEnabled")
               .lean();
             if (dbUser) {
               token.mongoId = dbUser._id.toString();
               token.username = dbUser.username;
-              token.role =
-                dbUser.role || (isAdminEmail(user.email) ? "admin" : "user");
+              token.role = dbUser.role || "user";
+              token.sessionVersion = Number(dbUser.sessionVersion || 0);
+              token.adminMfaEnabled = Boolean(dbUser.adminMfaEnabled);
               token.isPro = Boolean(dbUser.isPro || dbUser.role === "admin");
             }
           } catch {
@@ -140,10 +155,11 @@ export const authOptions = {
 
       // Ensure a sensible default even if the lookup branches above miss.
       if (!token.role) {
-        token.role = isAdminEmail(token.email || user?.email) ? "admin" : "user";
+        token.role = "user";
       }
       if (token.role === "admin") {
         token.isPro = true;
+        if (!token.adminMfaSessionId) token.adminMfaSessionId = randomUUID();
       }
 
       return token;
@@ -157,6 +173,11 @@ export const authOptions = {
       }
       if (token?.role) {
         session.user.role = token.role;
+      }
+      session.user.sessionVersion = Number(token?.sessionVersion || 0);
+      session.user.adminMfaEnabled = Boolean(token?.adminMfaEnabled);
+      if (token?.adminMfaSessionId) {
+        session.user.adminMfaSessionId = token.adminMfaSessionId;
       }
       session.user.isPro = Boolean(token?.isPro || token?.role === "admin");
       return session;
@@ -183,11 +204,18 @@ export const authOptions = {
               password: "",
               emailVerified: new Date(),
               authMethod: "google",
-              role: isAdminEmail(normalizedEmail) ? "admin" : "user",
+              role: isConfiguredAdminEmail(normalizedEmail) ? "admin" : "user",
             });
 
             // Create default "Saved" list for the new user
             await ensureSavedListExists(existingUser._id);
+          } else if (isConfiguredAdminEmail(normalizedEmail) && existingUser.role !== "admin") {
+            await User.updateOne(
+              { _id: existingUser._id, role: { $ne: "admin" } },
+              { $set: { role: "admin" }, $inc: { sessionVersion: 1 } }
+            );
+            existingUser.role = "admin";
+            existingUser.sessionVersion = Number(existingUser.sessionVersion || 0) + 1;
           }
 
           // Enrich the in-memory user object so the JWT callback can pick up
@@ -195,7 +223,9 @@ export const authOptions = {
           user.id = existingUser._id.toString();
           user.mongoId = existingUser._id.toString();
           user.username = existingUser.username;
-          user.role = existingUser.role || (isAdminEmail(normalizedEmail) ? "admin" : "user");
+          user.role = existingUser.role || (isConfiguredAdminEmail(normalizedEmail) ? "admin" : "user");
+          user.sessionVersion = Number(existingUser.sessionVersion || 0);
+          user.adminMfaEnabled = Boolean(existingUser.adminMfaEnabled);
           user.isPro = Boolean(existingUser.isPro || user.role === "admin");
           user.email = normalizedEmail;
 

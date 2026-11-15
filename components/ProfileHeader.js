@@ -6,6 +6,7 @@ import { useSession } from "next-auth/react";
 import { ShieldCheck, X, User as UserIcon } from "lucide-react";
 import toast from "react-hot-toast";
 import ProfileMenu from "@components/ProfileMenu";
+import FollowButton from "@components/FollowButton";
 
 // The Settings drawer (theme, sign-out, password) is heavy — load on demand.
 const SettingsModal = dynamic(() => import("@components/SettingsModal"), { ssr: false });
@@ -153,7 +154,14 @@ export default function ProfileHeader({
               {/* ☰ overflow menu — lazily loaded; owns Activity + Settings entry */}
               <ProfileMenu username={user.username} onOpenSettings={openSettings} />
             </>
-          ) : null}
+          ) : (
+            <FollowButton
+              entityType="user"
+              entityId={initialUser._id}
+              initialCount={initialUser.followerCount || 0}
+              className="flex-1 justify-center"
+            />
+          )}
         </div>
       </div>
 

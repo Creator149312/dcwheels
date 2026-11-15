@@ -1,61 +1,92 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
+import { useLoginPrompt } from "@app/LoginPromptProvider";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Users,
+  Layers,
+  MessageCircle,
+  ArrowRight,
+} from "lucide-react";
 import { getListUrl } from "@utils/UrlHandler";
 import { timeAgo } from "@utils/HelperFunctions";
-import QuickSaveButton from "@components/QuickSaveButton";
+import ReactionButton from "@components/ReactionButton";
+import SharePopup from "@components/SharePopup";
+import RemixButton from "@components/RemixButton";
 
-const ListCarouselItem = memo(function ListCarouselItem({ item }) {
+const MAX_FEED_CAROUSEL_ITEMS = 20;
+const PREVIEWABLE_ENTITY_TYPES = new Set(["anime", "movie", "game", "character"]);
+
+const EntityQuickViewSheet = dynamic(
+  () => import("@components/feed/EntityQuickViewSheet"),
+  { ssr: false }
+);
+
+function getItemImage(item) {
+  if (!item) return null;
+  if (item.image) return item.image;
+  if (item.wordData && item.wordData.startsWith("http")) return item.wordData;
+  return null;
+}
+
+const ListCarouselItem = memo(function ListCarouselItem({ item, onPreview }) {
   const isEntity = item.type === "entity";
   const title = isEntity ? item.name : item.word;
-  const image = isEntity ? item.image : null;
-  const href = isEntity ? `/${item.entityType}/${item.slug}` : null;
+  const image = getItemImage(item);
+  const href = isEntity && item.entityType && item.slug ? `/${item.entityType}/${item.slug}` : null;
+  const canPreview = Boolean(
+    href && onPreview && PREVIEWABLE_ENTITY_TYPES.has(String(item.entityType).toLowerCase())
+  );
 
   const CardContent = (
-    <div className="w-full h-full bg-background hover:bg-accent/40 border border-border/40 rounded-xl overflow-hidden transition-all duration-200 hover:scale-[1.02] group flex flex-col shadow-sm relative">
-      <div className="relative aspect-[3/4] bg-muted overflow-hidden flex-shrink-0">
-        {image ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={image}
-            alt={title}
-            loading="lazy"
-            decoding="async"
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center">
-            <span className="text-[10px] text-muted-foreground/60 px-2 text-center break-words">{title}</span>
-          </div>
-        )}
-        {/* Tracking hook: save this entity to your library straight from the feed */}
-        {isEntity && (
-          <QuickSaveButton
-            entityType={item.entityType}
-            entityId={String(item.entityId)}
-            itemTitle={title}
-            itemSlug={item.slug}
-            itemImage={image || ""}
-            lazyCheck
-          />
-        )}
-      </div>
-      <div className="p-2 flex flex-col justify-between flex-1 min-w-0">
-        <p className="text-xs sm:text-sm font-bold text-foreground line-clamp-2 leading-tight group-hover:text-primary transition-colors uppercase">
-          {title}
-        </p>
-        <p className="text-xs text-muted-foreground uppercase font-bold tracking-wider mt-1">
-          {item.entityType || item.type}
-        </p>
-      </div>
+    <div
+      className="w-[142px] sm:w-[160px] aspect-[2/3] flex-shrink-0 snap-start bg-muted border border-border/50 rounded-xl overflow-hidden transition-all duration-200 group relative shadow-2xs select-none"
+    >
+      {image ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={image}
+          alt={title}
+          loading="lazy"
+          decoding="async"
+          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+        />
+      ) : (
+        <div className="w-full h-full flex items-center justify-center p-3">
+          <span className="text-xs font-bold text-muted-foreground/80 text-center line-clamp-4 break-words">
+            {title}
+          </span>
+        </div>
+      )}
     </div>
   );
 
   if (href) {
     return (
-      <Link href={href}>
+      <Link
+        href={href}
+        aria-label={title}
+        className="block flex-shrink-0"
+        onClick={(e) => {
+          if (!canPreview) return;
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          onPreview({
+            type: item.entityType,
+            slug: item.slug,
+            entityId: item.entityId,
+            title,
+            image,
+            href,
+          });
+        }}
+      >
         {CardContent}
       </Link>
     );
@@ -64,91 +95,252 @@ const ListCarouselItem = memo(function ListCarouselItem({ item }) {
   return CardContent;
 });
 
-function ListShelf({ list }) {
-  // Universal rule: A list must have at least 5 items AND be of type 'entity' for the "Discovery Shelf" experience
-  // Word lists lack the visual appeal (posters/icons) required for a high-quality feed.
-  const hasMinItems = list.items && list.items.length >= 5;
-  const isEntityList = list.items && list.items.some(item => item.type === "entity");
+function ListShelf({ list, currentCommunityId = null }) {
+  const { data: session } = useSession();
+  const openLoginPrompt = useLoginPrompt();
+  const router = useRouter();
+  const scrollerRef = useRef(null);
+  const [previewEntity, setPreviewEntity] = useState(null);
+
+  const items = list.items || [];
+  const hasMinItems = items.length >= 5;
+  const isEntityList = items.some((item) => item.type === "entity");
 
   if (!hasMinItems || !isEntityList) return null;
 
-  const totalItems = list.itemCount ?? list.items?.length ?? 0;
+  const listUrl = getListUrl(list);
   const authorName = list.authorName || "Someone";
-  const previewItems = list.items.slice(0, 5);
+  const authorHandle = list.authorHandle || authorName;
+  const previewItems = items.slice(0, MAX_FEED_CAROUSEL_ITEMS);
+  const totalCount = Math.max(list.itemCount || 0, items.length);
+  const hasMoreThanTwenty = Boolean(list.hasMoreItems || totalCount > MAX_FEED_CAROUSEL_ITEMS);
+  const showCommunityBadge = Boolean(
+    list.community?.slug &&
+      list.community?.name &&
+      String(list.community.id || list.communityId || "") !== String(currentCommunityId || "")
+  );
+
+  const handleRemixList = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (!session) {
+      openLoginPrompt?.("Sign in to remix and customize this list");
+      return;
+    }
+
+    try {
+      const LS_DRAFT_KEY = "SpinpapaListDraft";
+      const ts = Date.now();
+      const draft = {
+        name: `${list.name || "List"} (Remix)`,
+        description: list.description || "",
+        format: list.format || "standard",
+        tierConfig: list.tierConfig,
+        isPublic: true,
+        items: items.map((it, idx) => ({
+          draftId: `remix-${ts}-${idx}`,
+          type: it.type || (it.entityId ? "entity" : "word"),
+          word: it.word || it.name,
+          wordData: it.wordData || it.image,
+          entityType: it.entityType,
+          entityId: it.entityId,
+          name: it.name || it.word,
+          slug: it.slug,
+          image: it.image || it.wordData,
+          tier: it.tier || null,
+        })),
+        forkedFrom: {
+          listId: String(list.id || list._id),
+          name: list.name,
+          username: authorName,
+        },
+        updatedAt: ts,
+      };
+      localStorage.setItem(LS_DRAFT_KEY, JSON.stringify(draft));
+      router.push("/lists/create");
+    } catch {
+      router.push(listUrl);
+    }
+  };
 
   return (
-    <article className="mb-4 sm:mb-8 bg-muted/20 border-y sm:border border-border/40 sm:rounded-2xl py-4 sm:p-5 px-2 sm:px-4">
-      {/* Header: avatar, username, time, View Full List */}
-      <div className="flex items-center justify-between gap-2 mb-3 px-2 sm:px-0">
+    <article className="border-b border-border/40 bg-card/60 dark:bg-muted/20 sm:shadow-2xs py-4 sm:border sm:border-border/60 sm:rounded-2xl sm:px-5 sm:py-5 transition-all duration-200 hover:bg-card hover:shadow-xs dark:hover:bg-muted/30 sm:mb-0">
+      {/* Header: Unified with PostCard */}
+      <div className="flex items-center justify-between gap-2 mb-2.5 px-4 sm:px-0">
         <div className="flex items-center gap-2 min-w-0">
-          <Link href={`/u/${encodeURIComponent(authorName.toLowerCase())}`}>
-            <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border border-primary/10 bg-gradient-to-tr from-primary/10 to-primary/5 text-xs font-bold text-primary">
+          <Link href={`/u/${encodeURIComponent(authorHandle.toLowerCase())}`}>
+            <div className="flex h-7 w-7 sm:h-8 sm:w-8 flex-shrink-0 items-center justify-center rounded-full border border-primary/10 bg-gradient-to-tr from-primary/10 to-primary/5 text-xs font-bold text-primary">
               {authorName.charAt(0).toUpperCase()}
             </div>
           </Link>
-          <div className="flex items-center gap-1.5 min-w-0 leading-tight">
+          <div className="flex items-center gap-1 text-sm min-w-0 leading-tight">
             <Link
-              href={`/u/${encodeURIComponent(authorName.toLowerCase())}`}
-              className="truncate text-sm font-bold text-foreground hover:underline"
+              href={`/u/${encodeURIComponent(authorHandle.toLowerCase())}`}
+              className="truncate font-bold text-foreground hover:underline max-w-[140px] sm:max-w-[200px]"
             >
               {authorName}
             </Link>
-            <span className="text-xs text-muted-foreground/40">•</span>
-            <span className="whitespace-nowrap text-xs font-semibold text-muted-foreground/60">
+            {showCommunityBadge && (
+              <>
+                <ChevronRight size={14} className="text-muted-foreground/50 shrink-0 -mx-0.5" />
+                <Link
+                  href={`/communities/${list.community.slug}`}
+                  className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/15 transition truncate max-w-[140px] sm:max-w-[180px]"
+                  title={`In ${list.community.name}`}
+                >
+                  <Users size={11} className="shrink-0" />
+                  <span className="truncate">{list.community.name}</span>
+                </Link>
+              </>
+            )}
+            <span className="text-xs text-muted-foreground/40 px-0.5">•</span>
+            <Link
+              href={listUrl}
+              className="whitespace-nowrap text-xs font-semibold text-muted-foreground/60 hover:text-foreground hover:underline"
+            >
               {timeAgo(list.createdAt)}
-            </span>
+            </Link>
           </div>
         </div>
+
         <Link
-          href={getListUrl(list)}
-          className="text-xs font-bold text-primary hover:underline flex items-center gap-0.5 bg-primary/10 px-2.5 py-1 rounded-full uppercase tracking-tight flex-shrink-0"
+          href={listUrl}
+          className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2.5 py-1 text-xs font-bold text-foreground hover:bg-muted transition flex-shrink-0"
         >
-          View Full List <ChevronRight className="w-3 h-3" />
+          <Layers className="w-3 h-3 text-primary" />
+          <span>Explore</span>
+          <ChevronRight className="w-3 h-3 text-muted-foreground" />
         </Link>
       </div>
 
-      {/* Title + description */}
-      <div className="mb-3 px-2 sm:px-0">
-        <Link href={getListUrl(list)} className="inline-flex items-center gap-2 flex-wrap">
-          <h3 className="text-lg sm:text-xl font-bold leading-tight text-foreground hover:text-primary line-clamp-2">
+      {/* List Title & Description */}
+      <div className="mb-3 px-4 sm:px-0">
+        <Link href={listUrl} className="inline-flex items-center gap-2 flex-wrap group/title">
+          <h3 className="text-base sm:text-lg font-extrabold leading-snug text-foreground group-hover/title:text-primary line-clamp-2">
             {list.name || list.title || "Untitled List"}
           </h3>
           {list.format === "tiered" && (
             <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded-full">
-              🏆 Tier List
+              Tier List
             </span>
           )}
           {list.format === "ranked" && (
             <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20 px-2 py-0.5 rounded-full">
-              # Ranked
+              Ranked
             </span>
           )}
         </Link>
         {list.description && (
-          <p className="mt-1 text-sm sm:text-[15px] text-muted-foreground line-clamp-2 leading-relaxed">
+          <p className="mt-1 text-sm text-muted-foreground line-clamp-2 leading-relaxed">
             {list.description}
           </p>
         )}
       </div>
 
-      {/* Desktop: 5 preview items */}
-      <div className="hidden sm:grid sm:grid-cols-5 sm:gap-2 pb-2" style={{ contain: "layout style paint" }}>
-        {previewItems.map((item, idx) => (
-          <ListCarouselItem key={item._id || idx} item={item} />
-        ))}
+      {/* Threads-style Horizontal Carousel (up to 20 items + Explore end-card if > 20) */}
+      <div className="relative group/carousel mb-2">
+        {previewItems.length > 3 && (
+          <>
+            <button
+              type="button"
+              onClick={() => scrollerRef.current?.scrollBy({ left: -420, behavior: "smooth" })}
+              aria-label="Scroll left"
+              className="hidden sm:flex items-center justify-center absolute left-2 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-background/90 border border-border/80 text-foreground shadow-md opacity-0 group-hover/carousel:opacity-100 transition-opacity hover:bg-background"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollerRef.current?.scrollBy({ left: 420, behavior: "smooth" })}
+              aria-label="Scroll right"
+              className="hidden sm:flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-background/90 border border-border/80 text-foreground shadow-md opacity-0 group-hover/carousel:opacity-100 transition-opacity hover:bg-background"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </>
+        )}
+
+        <div
+          ref={scrollerRef}
+          className="flex items-stretch gap-2.5 overflow-x-auto pb-2 snap-x snap-mandatory px-4 sm:px-0 scrollbar-hide"
+          style={{ scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}
+        >
+          {previewItems.map((item, idx) => (
+            <ListCarouselItem
+              key={item._id || idx}
+              item={item}
+              onPreview={setPreviewEntity}
+            />
+          ))}
+
+          {hasMoreThanTwenty && (
+            <Link
+              href={listUrl}
+              className="w-[142px] sm:w-[160px] aspect-[2/3] flex-shrink-0 snap-start rounded-xl border border-primary/30 bg-primary/5 hover:bg-primary/10 transition-colors flex flex-col items-center justify-center p-4 text-center group"
+            >
+              <div className="w-10 h-10 rounded-full bg-primary/15 text-primary flex items-center justify-center mb-2 group-hover:scale-110 transition-transform">
+                <ArrowRight className="w-5 h-5" />
+              </div>
+              <span className="text-xs font-extrabold text-foreground">
+                Explore Full List
+              </span>
+              <span className="text-[11px] font-semibold text-muted-foreground mt-0.5">
+                20+ items
+              </span>
+            </Link>
+          )}
+        </div>
       </div>
 
-      {/* Mobile: Smooth Horizontal Swipe Track with peek cue */}
-      <div
-        className="flex items-stretch gap-2.5 overflow-x-auto pb-2 sm:hidden snap-x snap-mandatory px-2 -mx-2 scrollbar-hide"
-        style={{ scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}
-      >
-        {previewItems.map((item, idx) => (
-          <div key={item._id || idx} className="w-[125px] flex-shrink-0 snap-start">
-            <ListCarouselItem item={item} />
-          </div>
-        ))}
+      {/* Footer: Like, Comment, Share + Remix */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 px-4 sm:px-0">
+        <div className="flex items-center gap-2">
+          <ReactionButton
+            entityType="list"
+            entityId={list.id || list._id}
+            reactionType="like"
+            initialCount={list.likeCount || 0}
+            reactedByCurrentUser={false}
+            isLoggedIn={!!session}
+            openLoginPrompt={openLoginPrompt}
+          />
+
+          <Link
+            href={listUrl}
+            aria-label={list.commentCount > 0 ? `${list.commentCount} comments` : "Comment"}
+            className="flex min-h-[34px] sm:min-h-[36px] md:h-9 items-center gap-1.5 rounded-full border border-border bg-muted/60 hover:bg-muted px-2.5 sm:px-3 py-1.5 text-sm font-medium leading-none text-foreground shadow-xs transition"
+          >
+            <MessageCircle size={15} />
+            {list.commentCount > 0 && (
+              <span className="text-xs sm:text-sm font-semibold tabular-nums">
+                {list.commentCount}
+              </span>
+            )}
+          </Link>
+
+          <SharePopup
+            variant="buttoned"
+            url={listUrl}
+            activityType="list"
+            activityId={list.id || list._id}
+          />
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <RemixButton
+            onClick={handleRemixList}
+            title="Remix and customize your own list"
+          />
+        </div>
       </div>
+
+      {previewEntity && (
+        <EntityQuickViewSheet
+          entity={previewEntity}
+          onClose={() => setPreviewEntity(null)}
+        />
+      )}
     </article>
   );
 }

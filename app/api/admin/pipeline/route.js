@@ -7,15 +7,11 @@ import { normalizeTag } from "@lib/slug";
 import { connectMongoDB } from "@lib/mongodb";
 import UnifiedList from "@models/unifiedlist";
 import { getListUrl } from "@utils/UrlHandler";
-
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "gauravsingh9314@gmail.com";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
 async function requireAdmin() {
   const session = await getServerSession(authOptions);
-  if (!session?.user) return null;
-  if (session.user.role === "admin") return session;
-  if (session.user.email === ADMIN_EMAIL) return session;
-  return null;
+  return requireAdminSession(session);
 }
 
 function normalizeTags(tags) {

@@ -8,7 +8,8 @@ import toast from "react-hot-toast";
 export default function SignInBtn({ callbackUrl = "/u/me", fullWidth = false }) {
   const handleGoogleSignIn = async () => {
     try {
-      await signIn("google", { callbackUrl });
+      const completionUrl = `/auth/complete?returnTo=${encodeURIComponent(callbackUrl)}`;
+      await signIn("google", { callbackUrl: completionUrl });
     } catch (error) {
       toast.error("Google Sign-in failed");
     }

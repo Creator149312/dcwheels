@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import CategorySpotlightRail from "./CategorySpotlightRail";
 import CategoryCommunityFeed from "./CategoryCommunityFeed";
+import CategoryCommunityRail from "./CategoryCommunityRail";
 import { getCachedSpotlight } from "./getCategorySpotlight";
+import { getCachedCategoryCommunities } from "./getCategoryCommunities";
 import { getFeedItemsSafe } from "@/lib/feedService";
 import { SpotlightRailSkeleton } from "./loading";
 import { FeedSkeleton } from "@app/(content)/_shared/SuspendedSections";
@@ -48,9 +50,9 @@ export async function generateStaticParams() {
 
 // ---------- Suspended Sections ----------
 const SPOTLIGHT_TITLES = {
-  anime: "Popular Anime Communities",
+  anime: "Trending Anime",
   movie: "Trending Movies This Week",
-  game: "Popular Gaming Hubs",
+  game: "Trending Games",
   character: "Fan-Favorite Characters",
 };
 
@@ -63,6 +65,10 @@ async function SuspendedSpotlightRail({ spotlightPromise, type }) {
       type={type}
     />
   );
+}
+
+async function SuspendedCommunityRail({ communitiesPromise }) {
+  return <CategoryCommunityRail communities={await communitiesPromise} />;
 }
 
 async function SuspendedCategoryFeed({ feedPromise, type, tag }) {
@@ -104,6 +110,7 @@ export default async function TopicListPage({ params, searchParams }) {
 
   // Kick off Spotlight and Feed fetches concurrently as Promises for Suspense streaming
   const spotlightPromise = getCachedSpotlight(type);
+  const communitiesPromise = getCachedCategoryCommunities(type);
   const feedPromise = getFeedItemsSafe({
     type,
     tag: tag || null,
@@ -117,6 +124,9 @@ export default async function TopicListPage({ params, searchParams }) {
       <div className="px-3 sm:px-0">
         <Suspense fallback={<SpotlightRailSkeleton />}>
           <SuspendedSpotlightRail spotlightPromise={spotlightPromise} type={type} />
+        </Suspense>
+        <Suspense fallback={null}>
+          <SuspendedCommunityRail communitiesPromise={communitiesPromise} />
         </Suspense>
       </div>
 

@@ -66,7 +66,10 @@ export async function GET() {
       .limit(20)
       .lean();
 
-    return NextResponse.json({ decisions });
+    return NextResponse.json(
+      { decisions },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
   } catch (err) {
     console.error("Decision log GET error:", err);
     return NextResponse.json(

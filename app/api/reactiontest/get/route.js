@@ -62,7 +62,16 @@ export async function GET(req) {
       reactedByCurrentUser = Boolean(mine);
     }
 
-    return NextResponse.json({ counts, reactedByCurrentUser });
+    return NextResponse.json(
+      { counts, reactedByCurrentUser },
+      {
+        headers: {
+          "Cache-Control": currentUserId
+            ? "private, no-store"
+            : "public, s-maxage=60, stale-while-revalidate=300",
+        },
+      }
+    );
   } catch (err) {
     console.error("Error fetching reactions:", err);
     return NextResponse.json({ error: "Failed to fetch reactions" }, { status: 500 });

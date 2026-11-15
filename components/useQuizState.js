@@ -1,6 +1,12 @@
 "use client";
 import { useState, useCallback, useEffect } from "react";
 
+function createAttemptId() {
+  return typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 /**
  * useQuizState
  *
@@ -22,6 +28,16 @@ import { useState, useCallback, useEffect } from "react";
  */
 export function useQuizState(wheelId = null) {
   const sessionKey = wheelId ? `SpinpapaQuizState_${wheelId}` : null;
+
+  const [attemptId, setAttemptId] = useState(() => {
+    if (!sessionKey || typeof window === "undefined") return createAttemptId();
+    try {
+      const saved = sessionStorage.getItem(sessionKey);
+      const parsed = saved ? JSON.parse(saved) : null;
+      if (parsed?.attemptId) return parsed.attemptId;
+    } catch {}
+    return createAttemptId();
+  });
 
   // Initialize from sessionStorage if available
   const [answeredIndices, setAnsweredIndices] = useState(() => {
@@ -62,13 +78,14 @@ export function useQuizState(wheelId = null) {
           JSON.stringify({
             score,
             answeredIndices: Array.from(answeredIndices),
+            attemptId,
           })
         );
       } else {
         sessionStorage.removeItem(sessionKey);
       }
     } catch {}
-  }, [sessionKey, score, answeredIndices]);
+  }, [sessionKey, score, answeredIndices, attemptId]);
 
   /**
    * Returns whether the question at `index` has already been answered.
@@ -102,10 +119,12 @@ export function useQuizState(wheelId = null) {
     setAnsweredIndices(new Set());
     setScore(0);
     setLastResult(null);
+    setAttemptId(createAttemptId());
   }, []);
 
   return {
     score,
+    attemptId,
     answeredIndices,
     totalAnswered: answeredIndices.size,
     lastResult,

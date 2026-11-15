@@ -5,26 +5,11 @@ import { authOptions } from "@app/api/auth/[...nextauth]/route";
 import { connectMongoDB } from "@lib/mongodb";
 import Wheel from "@models/wheel";
 import sharp from "sharp";
-
-const adminCommonID = "gauravsingh9314@gmail.com";
-
-function isAdminEmail(email) {
-  const configuredAdmin = process.env.ADMIN_EMAIL;
-  if (configuredAdmin && typeof configuredAdmin === "string") {
-    return email === configuredAdmin;
-  }
-  return email === adminCommonID;
-}
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
 async function requireAdmin() {
   const session = await getServerSession(authOptions);
-  const email = session?.user?.email;
-
-  if (!email || !isAdminEmail(email)) {
-    return null;
-  }
-
-  return session;
+  return requireAdminSession(session);
 }
 
 export async function GET(req) {

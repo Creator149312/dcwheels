@@ -17,6 +17,7 @@ import {
   MessageCircle,
   List,
   X,
+  Users,
 } from "lucide-react";
 
 export default function LeftSidebar({ isOpen, onClose }) {
@@ -50,6 +51,7 @@ export default function LeftSidebar({ isOpen, onClose }) {
         label: "DISCOVER",
         items: [
           { href: "/", label: "Home", icon: Home },
+          { href: "/communities", label: "Communities", icon: Users },
           { href: "/movie", label: "Movies", icon: Film },
           { href: "/game", label: "Games", icon: Gamepad2 },
           { href: "/anime", label: "Anime", icon: Wind },

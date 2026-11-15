@@ -1,0 +1,291 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import Community from "../../models/community.js";
+import CommunitySubject from "../../models/communitySubject.js";
+import Post from "../../models/post.js";
+import Wheel from "../../models/wheel.js";
+import UnifiedList from "../../models/unifiedlist.js";
+import Follow from "../../models/follow.js";
+import QuizCompletion from "../../models/quizCompletion.js";
+import WheelAnalytics from "../../models/wheelAnalytics.js";
+import { feedCache } from "../../lib/feedCache.js";
+import {
+  buildCommunityActivityMatchers,
+  computeSubjectOverlaps,
+  getCommunityIdentityKeys,
+  getTopicPagePath,
+  getTopicPageTitle,
+  getUnambiguousCommunityId,
+  isCommunityReadyToActivate,
+  normalizeCommunitySlug,
+  PILOT_COMMUNITIES,
+  resolveInferredCommunityId,
+} from "../../lib/communityUtils.mjs";
+
+test("community identity is normalized and draft is the safe default", async () => {
+  const community = new Community({
+    name: " Pokémon ",
+    categories: ["anime", "game", "anime"],
+    aliases: ["Pocket Monsters", "Pokémon", "pocket monsters"],
+  });
+
+  await community.validate();
+
+  assert.equal(community.slug, "pokemon");
+  assert.deepEqual(community.aliases, ["pocket-monsters"]);
+  assert.deepEqual(community.categories, ["anime", "game"]);
+  assert.equal(community.status, "draft");
+});
+
+test("communities require at least one supported category", async () => {
+  const community = new Community({ name: "Uncategorized", categories: [] });
+  await assert.rejects(community.validate(), /Select at least one category/);
+
+  const unsupported = new Community({ name: "Unsupported", categories: ["music"] });
+  await assert.rejects(unsupported.validate(), /is not a valid enum value/);
+});
+
+test("merged communities require a destination", async () => {
+  const community = new Community({
+    name: "Old name",
+    categories: ["anime"],
+    status: "merged",
+  });
+  await assert.rejects(community.validate(), /Merged communities must specify a destination/);
+});
+
+test("pilot communities have canonical unique slugs and start as drafts", () => {
+  const slugs = PILOT_COMMUNITIES.map((community) => community.slug);
+
+  assert.equal(new Set(slugs).size, PILOT_COMMUNITIES.length);
+  assert.ok(PILOT_COMMUNITIES.every((community) => community.status === "draft"));
+  assert.equal(normalizeCommunitySlug("Pokémon"), "pokemon");
+});
+
+test("subject links preserve the existing typed slug route", () => {
+  const subject = {
+    type: "movie",
+    slug: "634649-spider-man-no-way-home",
+    title: { default: "Spider-Man: No Way Home" },
+  };
+
+  assert.equal(getTopicPagePath(subject), "/movie/634649-spider-man-no-way-home");
+  assert.equal(getTopicPageTitle(subject), "Spider-Man: No Way Home");
+  assert.equal(getTopicPagePath({ ...subject, type: "custom" }), null);
+  assert.equal(getTopicPageTitle({ title: "Peter Parker" }), "Peter Parker");
+});
+
+test("activity community associations are optional by default", () => {
+  assert.equal(new Post().communityId, null);
+  assert.equal(new Wheel().communityId, null);
+  assert.equal(new UnifiedList().communityId, null);
+  assert.deepEqual(new Post().excludedFromCommunityIds, []);
+  assert.deepEqual(new Wheel().excludedFromCommunityIds, []);
+  assert.deepEqual(new UnifiedList().excludedFromCommunityIds, []);
+  assert.deepEqual(new UnifiedList().relatedTopics, []);
+});
+
+test("community feeds use isolated cache keys without changing ordinary feed keys", () => {
+  const ordinaryKey = feedCache.generateCacheKey("", "", "", "", "post,wheel,list", "");
+  assert.equal(ordinaryKey, feedCache.generateCacheKey("", "", "", "", "post,wheel,list", "", ""));
+  assert.notEqual(
+    feedCache.generateCacheKey("", "", "", "", "post,wheel,list", "", "community-a"),
+    feedCache.generateCacheKey("", "", "", "", "post,wheel,list", "", "community-b")
+  );
+  assert.notEqual(
+    feedCache.generateCacheKey("global", "", "", "", "", "", "", "for-you-user-a"),
+    feedCache.generateCacheKey("global", "", "", "", "", "", "", "for-you-user-b")
+  );
+});
+
+test("community follows use the existing Follow relation", async () => {
+  const follow = new Follow({
+    userId: new Community()._id,
+    entityId: new Community()._id,
+    entityType: "community",
+  });
+
+  await follow.validate();
+  assert.equal(follow.entityType, "community");
+});
+
+test("participation metrics default safely on existing activity models", () => {
+  assert.equal(new Post().shareCount, 0);
+  assert.equal(new Wheel().shareCount, 0);
+  assert.equal(new UnifiedList().shareCount, 0);
+  assert.equal(new WheelAnalytics().quiz_completion_count, 0);
+});
+
+test("quiz completion attempts are unique per wheel", () => {
+  const uniqueAttemptIndex = QuizCompletion.schema.indexes().find(
+    ([fields, options]) => fields.wheel === 1 && fields.attemptId === 1 && options.unique
+  );
+  assert.ok(uniqueAttemptIndex);
+});
+
+test("subject inference requires exactly one active community", () => {
+  assert.equal(getUnambiguousCommunityId(["community-a", "community-a"]), "community-a");
+  assert.equal(getUnambiguousCommunityId(["community-a", "community-b"]), null);
+  assert.equal(getUnambiguousCommunityId([]), null);
+});
+
+test("community activation requires at least one linked subject", () => {
+  assert.equal(isCommunityReadyToActivate(1), true);
+  assert.equal(isCommunityReadyToActivate(0), false);
+});
+
+test("CommunitySubject defaults isPrimary to true and enforces partial unique primary index", () => {
+  const link = new CommunitySubject({
+    communityId: new Community()._id,
+    topicPageId: new Community()._id,
+  });
+  assert.equal(link.isPrimary, true);
+
+  const primaryIndex = CommunitySubject.schema.indexes().find(
+    ([fields, options]) =>
+      fields.topicPageId === 1 &&
+      Object.keys(fields).length === 1 &&
+      options?.unique === true &&
+      options?.partialFilterExpression?.isPrimary === true
+  );
+  assert.ok(primaryIndex);
+});
+
+test("resolveInferredCommunityId prefers primary active community and shared multi-subject umbrella", () => {
+  // Single subject linked to both primary (Spider-Man) and secondary (Marvel)
+  assert.equal(
+    resolveInferredCommunityId(
+      [
+        { topicPageId: "t-spidey", communityId: "c-spidey", isPrimary: true },
+        { topicPageId: "t-spidey", communityId: "c-marvel", isPrimary: false },
+      ],
+      ["c-spidey", "c-marvel"]
+    ),
+    "c-spidey"
+  );
+
+  // Two subjects where c-marvel covers both (Iron Man primary + Spider-Man secondary)
+  assert.equal(
+    resolveInferredCommunityId(
+      [
+        { topicPageId: "t-ironman", communityId: "c-marvel", isPrimary: true },
+        { topicPageId: "t-spidey", communityId: "c-spidey", isPrimary: true },
+        { topicPageId: "t-spidey", communityId: "c-marvel", isPrimary: false },
+      ],
+      ["c-spidey", "c-marvel"]
+    ),
+    "c-marvel"
+  );
+
+  // Cross-fandom subjects with no shared community return null
+  assert.equal(
+    resolveInferredCommunityId(
+      [
+        { topicPageId: "t-naruto", communityId: "c-anime", isPrimary: true },
+        { topicPageId: "t-spidey", communityId: "c-spidey", isPrimary: true },
+      ],
+      ["c-anime", "c-spidey"]
+    ),
+    null
+  );
+
+  // Draft/inactive primary ignored when secondary community is active
+  assert.equal(
+    resolveInferredCommunityId(
+      [
+        { topicPageId: "t-spidey", communityId: "c-draft", isPrimary: true },
+        { topicPageId: "t-spidey", communityId: "c-marvel", isPrimary: false },
+      ],
+      ["c-marvel"]
+    ),
+    "c-marvel"
+  );
+});
+
+test("buildCommunityActivityMatchers aggregates direct communityId, typed subjects, and alias tags", () => {
+  const matchers = buildCommunityActivityMatchers({
+    communityIds: ["comm-switch"],
+    communities: [
+      {
+        _id: "comm-switch",
+        slug: "nintendo-switch",
+        aliases: ["switch-games"],
+      },
+    ],
+    subjectPages: [
+      { _id: "topic-obj-1", type: "game", relatedId: "3328", slug: "zelda-totk" },
+    ],
+  });
+
+  assert.ok(Array.isArray(matchers.postFilter.$or));
+  assert.deepEqual(matchers.postFilter.$nor, [
+    { excludedFromCommunityIds: { $in: ["comm-switch"] } },
+  ]);
+  assert.deepEqual(matchers.postFilter.$or[0], { communityId: "comm-switch" });
+  assert.ok(
+    matchers.postFilter.$or.some(
+      (clause) =>
+        clause["contentRef.type"] === "game" &&
+        clause["contentRef.externalId"]?.$in?.includes("3328") &&
+        clause["contentRef.externalId"]?.$in?.includes(3328)
+    )
+  );
+  assert.ok(
+    matchers.wheelFilter.$or.some(
+      (clause) =>
+        clause.relatedTopics?.$elemMatch?.type === "game" &&
+        clause.relatedTopics?.$elemMatch?.id?.$in?.includes("topic-obj-1")
+    )
+  );
+  assert.ok(
+    matchers.listFilter.$or.some(
+      (clause) =>
+        clause.items?.$elemMatch?.entityType === "game" &&
+        clause.items?.$elemMatch?.entityId?.$in?.includes(3328)
+    )
+  );
+  assert.ok(
+    matchers.listFilter.$or.some(
+      (clause) => clause.relatedTopics?.$elemMatch?.type === "game" &&
+        clause.relatedTopics.$elemMatch.id.$in.includes("3328")
+    )
+  );
+  assert.ok(
+    matchers.postFilter.$or.some(
+      (clause) =>
+        Array.isArray(clause.tags?.$in) &&
+        clause.tags.$in.includes("nintendo-switch") &&
+        clause.tags.$in.includes("switch-games")
+    )
+  );
+});
+
+test("identity keys and subject overlap warnings guard against duplicates", () => {
+  assert.deepEqual(
+    getCommunityIdentityKeys({
+      name: "FPS & Shooters",
+      slug: "shooter-hub",
+      aliases: ["First Person Shooter"],
+    }),
+    ["shooter-hub", "fps-and-shooters", "first-person-shooter"]
+  );
+
+  const subjectIdsByCommunity = new Map([
+    ["c1", new Set(["s1", "s2", "s3", "s4"])],
+    ["c2", new Set(["s1", "s2", "s5"])], // 2/4 = 50% > 30%
+    ["c3", new Set(["s1"])], // 1/4 = 25% <= 30%
+    ["c4", new Set(["s1", "s2", "s3"])], // archived -> ignored
+  ]);
+  const communitiesById = new Map([
+    ["c1", { name: "Shonen Anime", slug: "shonen-anime", status: "active" }],
+    ["c2", { name: "Action Anime", slug: "action-anime", status: "draft" }],
+    ["c3", { name: "Naruto", slug: "naruto", status: "active" }],
+    ["c4", { name: "Old Anime", slug: "old-anime", status: "archived" }],
+  ]);
+
+  const overlaps = computeSubjectOverlaps("c1", subjectIdsByCommunity, communitiesById);
+  assert.equal(overlaps.length, 1);
+  assert.equal(overlaps[0].communityId, "c2");
+  assert.equal(overlaps[0].overlapPercent, 50);
+  assert.equal(overlaps[0].sharedCount, 2);
+});

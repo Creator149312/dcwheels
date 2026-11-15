@@ -4,7 +4,6 @@ import { useSession } from "next-auth/react";
 import { Flag, CheckCircle, XCircle, Clock, AlertTriangle } from "lucide-react";
 import toast from "react-hot-toast";
 
-const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
 
 const STATUS_OPTS = ["pending", "reviewed", "dismissed", "actioned"];
 const STATUS_STYLES = {
@@ -30,7 +29,7 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(null); // reportId being updated
 
-  const isAdmin = session?.user?.email === ADMIN_EMAIL;
+  const isAdmin = session?.user?.role === "admin";
 
   const fetchReports = useCallback(async () => {
     setLoading(true);

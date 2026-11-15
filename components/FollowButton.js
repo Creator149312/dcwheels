@@ -13,6 +13,7 @@ export default function FollowButton({
   openLoginPrompt,
   labelFollow = "Follow",
   labelFollowing = "Following",
+  showCount = true,
   className = "",
 }) {
   const { data: session } = useSession();
@@ -97,7 +98,7 @@ export default function FollowButton({
       `}
     >
       {isFollowing ? labelFollowing : labelFollow}
-      <span className="ml-1 text-xs opacity-80">({count})</span>
+      {showCount && <span className="ml-1 text-xs opacity-80">({count})</span>}
     </button>
   );
 }

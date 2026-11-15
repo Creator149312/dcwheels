@@ -16,6 +16,7 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@app/api/auth/[...nextauth]/route";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 import { connectMongoDB } from "@lib/mongodb";
 import Wheel from "@models/wheel";
 import OpenAI from "openai";
@@ -24,7 +25,7 @@ const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 async function requireAuth() {
   const session = await getServerSession(authOptions);
-  if (!session?.user?.email) {
+  if (!(await requireAdminSession(session))) {
     return { isValid: false, session: null };
   }
   return { isValid: true, session };
@@ -43,7 +44,7 @@ function cleanTag(t) {
 export async function POST(request) {
   const { isValid } = await requireAuth();
   if (!isValid) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   try {
@@ -191,6 +192,11 @@ Return ONLY comma-separated tags, no numbers, no markdown. Example format: "anim
 
 // Get available tags - GET
 export async function GET(request) {
+  const { isValid } = await requireAuth();
+  if (!isValid) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   await connectMongoDB();
 
   try {

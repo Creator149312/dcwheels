@@ -33,7 +33,15 @@ function getPromptText(tag) {
   return "Ask a question, share a thought, or compare...";
 }
 
-function CreatePostTeaser({ defaultTag = "", className = "", contentRef = null }) {
+function CreatePostTeaser({
+  defaultTag = "",
+  className = "",
+  contentRef = null,
+  communityId = null,
+  communityName = "",
+  communitySlug = "",
+  flat = false,
+}) {
   const { data: session } = useSession();
   const router = useRouter();
   const openLoginPrompt = useLoginPrompt();
@@ -71,6 +79,7 @@ function CreatePostTeaser({ defaultTag = "", className = "", contentRef = null }
   const { createUrl, imageUrl, pollUrl, wheelUrl } = useMemo(() => {
     const params = new URLSearchParams();
     if (defaultTag) params.set("tag", defaultTag);
+    if (communitySlug || communityId) params.set("community", communitySlug || communityId);
     if (contentRef) {
       if (contentRef.type) params.set("cr_type", contentRef.type);
       if (contentRef.externalId) params.set("cr_id", contentRef.externalId);
@@ -91,16 +100,25 @@ function CreatePostTeaser({ defaultTag = "", className = "", contentRef = null }
     const wheel = queryString ? `${wheelBase}?${queryString}` : wheelBase;
 
     return { createUrl: create, imageUrl: image, pollUrl: poll, wheelUrl: wheel };
-  }, [defaultTag, contentRef]);
+  }, [defaultTag, contentRef, communitySlug, communityId]);
 
   const avatarInitial = session?.user?.name
     ? session.user.name.charAt(0).toUpperCase()
     : null;
 
   const placeholderText = useMemo(
-    () => getPromptText(defaultTag),
-    [defaultTag]
+    () =>
+      communityName
+        ? `Post about ${communityName}...`
+        : contentRef?.title
+        ? `Post about ${contentRef.title}...`
+        : getPromptText(defaultTag),
+    [defaultTag, communityName, contentRef?.title]
   );
+
+  const wrapperChrome = flat
+    ? "bg-transparent px-3 sm:px-4 py-2.5"
+    : "bg-card p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-border/50 shadow-xs";
 
   // If composer is opened:
   // On mobile (<768px): render as a bottom-sheet modal to prevent virtual keyboard clutter
@@ -109,9 +127,7 @@ function CreatePostTeaser({ defaultTag = "", className = "", contentRef = null }
     if (isMobile) {
       return (
         <div className={className}>
-          <div
-            className={`bg-card p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-border/50 shadow-xs`}
-          >
+          <div className={wrapperChrome}>
             <div className="flex items-center gap-2 sm:gap-3">
               <div className="flex flex-shrink-0 w-8 h-8 rounded-full bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/20 items-center justify-center text-xs font-black text-primary">
                 {avatarInitial ? avatarInitial : <User className="w-4 h-4 text-muted-foreground/80" strokeWidth={2.2} />}
@@ -129,6 +145,9 @@ function CreatePostTeaser({ defaultTag = "", className = "", contentRef = null }
             mode="modal"
             defaultTag={defaultTag}
             contentRef={contentRef}
+            communityId={communityId}
+            communityName={communityName}
+            communitySlug={communitySlug}
             initialMode={composerMode}
             onClose={() => setComposerMode(null)}
           />
@@ -137,11 +156,14 @@ function CreatePostTeaser({ defaultTag = "", className = "", contentRef = null }
     }
 
     return (
-      <div className={className}>
+      <div className={flat ? `px-3 sm:px-4 py-3 ${className}` : className}>
         <InlineQuickComposer
           mode="inline"
           defaultTag={defaultTag}
           contentRef={contentRef}
+          communityId={communityId}
+          communityName={communityName}
+          communitySlug={communitySlug}
           initialMode={composerMode}
           onClose={() => setComposerMode(null)}
         />
@@ -153,7 +175,7 @@ function CreatePostTeaser({ defaultTag = "", className = "", contentRef = null }
     <div
       onMouseEnter={handlePrefetch}
       onTouchStart={handlePrefetch}
-      className={`bg-card p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-border/50 shadow-xs ${className}`}
+      className={`${wrapperChrome} ${className}`}
     >
       <div className="flex items-center gap-2 sm:gap-3">
         {/* Avatar — Sleek User icon when unauthenticated or loading, user initial once authenticated */}

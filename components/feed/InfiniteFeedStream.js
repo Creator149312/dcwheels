@@ -161,7 +161,12 @@ export default function InfiniteFeedStream({
   tag = null, 
   userId = null,
   docType = null,
+  communityId = null,
+  sort = '',
   q = null,
+  endpoint = "/api/feed",
+  cacheScope = "",
+  emptyMessage = null,
   relatedPages = EMPTY_RELATED, 
   initialNextCursor = null,
   currentContextId = null
@@ -180,9 +185,12 @@ export default function InfiniteFeedStream({
     tag: tag || '',
     userId: userId || '',
     docType: docType || '',
+    communityId: communityId ? String(communityId) : '',
+    sort: sort || '',
     q: q || '',
+    endpoint,
+    cacheScope: cacheScope || (sort ? `sort:${sort}` : ''),
     limit: 8,
-    endpoint: '/api/feed',
     initialItems,
     initialNextCursor,
     rootMargin: '500px' // Pre-fetch next page before reaching bottom without over-fetching
@@ -232,6 +240,7 @@ export default function InfiniteFeedStream({
     const handleNewPost = (e) => {
       const newPost = e.detail;
       if (!newPost || !newPost._id) return;
+      if (communityId && String(newPost.communityId || "") !== String(communityId)) return;
       if (processedIdsRef.current.has(newPost._id)) return;
       processedIdsRef.current.add(newPost._id);
 
@@ -248,10 +257,12 @@ export default function InfiniteFeedStream({
 
     window.addEventListener("spinpapa:postCreated", handleNewPost);
     return () => window.removeEventListener("spinpapa:postCreated", handleNewPost);
-  }, []);
+  }, [communityId]);
 
   const renderItem = useCallback((item, index) => {
     const showRecommendations = index === 2 && relatedPages.length > 0;
+    const previousStage = index > 0 ? stableItems[index - 1]?._feedStage : null;
+    const showStageLabel = item._feedStage && item._feedStage !== previousStage;
 
     if (item.isAdMarker) {
       return <AdsUnit slot="4694567949" />;
@@ -259,22 +270,29 @@ export default function InfiniteFeedStream({
 
     return (
       <>
+        {showStageLabel && (
+          <div className="border-t border-border pt-4 mt-2 mb-1">
+            <p className="text-xs font-semibold text-muted-foreground">
+              {item._feedStageLabel || (item._feedStage === "community" ? "More from this community" : "More recommendations")}
+            </p>
+          </div>
+        )}
         {showRecommendations && (
           <RelatedTopicCarousel title="Recommended for You" relatedPages={relatedPages} />
         )}
 
         {item.docType === "post" ? (
-          <PostCard post={item} currentContextId={currentContextId} />
+          <PostCard post={item} currentContextId={currentContextId} currentCommunityId={communityId} />
         ) : item.docType === "wheel" ? (
-          <WheelFeedCard wheel={item} />
+          <WheelFeedCard wheel={item} currentCommunityId={communityId} />
         ) : item.docType === "list" ? (
-          <ListShelf list={item} />
+          <ListShelf list={item} currentCommunityId={communityId} />
         ) : item.docType === "topic" ? (
           <TopicFeedCard topic={item} />
         ) : null}
       </>
     );
-  }, [relatedPages, currentContextId]);
+  }, [relatedPages, currentContextId, communityId, stableItems]);
 
   if (!items || items.length === 0) {
     if (error && !loadingMore) {
@@ -303,7 +321,11 @@ export default function InfiniteFeedStream({
           <Activity className="mx-auto h-10 w-10 text-muted-foreground mb-3 opacity-50" />
           <p className="text-lg font-medium text-foreground">It&apos;s quiet... too quiet.</p>
           <p className="text-sm mt-2 max-w-sm mx-auto">
-            {docType === 'wheel' 
+            {emptyMessage
+              ? emptyMessage
+              : communityId
+              ? "No community activity has been linked yet."
+              : docType === 'wheel'
               ? "No wheels found here yet. Explore or create your first spin wheel to get started!"
               : "No discussions yet. Have a topic decision or poll? Create a post to get started!"
             }

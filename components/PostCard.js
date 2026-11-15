@@ -8,10 +8,10 @@ import { useSession } from "next-auth/react";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
 import { timeAgo } from "@utils/HelperFunctions";
 import { getListUrl, getWheelUrl, getPostUrl } from "@utils/UrlHandler";
-import { Zap, MoreHorizontal, ChevronRight, Disc3, Film, Gamepad2, Tv, User, Layers, Hash } from "lucide-react";
+import { Zap, MoreHorizontal, ChevronLeft, ChevronRight, Disc3, Film, Gamepad2, Tv, User, Layers, Hash, Users } from "lucide-react";
 import StatsBar from "@app/(content)/[type]/StatsBar";
-import ContentRefCard from "@components/ContentRefCard";
 import DilemmaViewer from "@components/DilemmaViewer";
+import RemixButton from "@components/RemixButton";
 import { observePostImpression } from "@components/postImpressionTracker";
 
 const ENTITY_TYPE_ICONS = {
@@ -78,12 +78,23 @@ const UniversalCommentsSection = dynamic(() => import("@components/UniversalComm
   ssr: false,
 });
 
+const PostMediaLightbox = dynamic(() => import("@components/feed/PostMediaLightbox"), {
+  ssr: false,
+});
+
+const EntityQuickViewSheet = dynamic(() => import("@components/feed/EntityQuickViewSheet"), {
+  ssr: false,
+});
+
+const PREVIEWABLE_ENTITY_TYPES = new Set(["anime", "movie", "game", "character"]);
+
 /**
  * PostCard — renders a single post from the feed
  * Handles both statement posts and polls
  */
-function PostCard({ post, defaultOpenComments = false, currentContextId = null }) {
+function PostCard({ post, defaultOpenComments = false, currentContextId = null, currentCommunityId = null }) {
   const articleRef = useRef(null);
+  const entityScrollerRef = useRef(null);
   const router = useRouter();
   const { data: session, status: sessionStatus } = useSession();
   const openLoginPrompt = useLoginPrompt();
@@ -97,6 +108,8 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null }
   const [menuOpen, setMenuOpen] = useState(false);
   const [isHidden, setIsHidden] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [previewEntity, setPreviewEntity] = useState(null);
 
   // Preferred Name: Use authorName for display.
   // authorHandle is reserved for the unique URL slug/handle.
@@ -161,6 +174,11 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null }
   // Threads-style inline header anchor when the post references a single TopicPage / Wheel / List
   const headerEntity = visibleEntities.length === 1 ? visibleEntities[0] : null;
   const HeaderEntityIcon = headerEntity ? ENTITY_TYPE_ICONS[headerEntity.type] || Hash : null;
+  const showCommunityBadge = Boolean(
+    post.community?.slug &&
+      post.community?.name &&
+      String(post.community.id || post.communityId || "") !== String(currentCommunityId || "")
+  );
 
   // Has an explicit Topic / ContentRef attached? (e.g. "GAME • Clash Royale")
   const hasEntityAnchor = rawEntities.length > 0;
@@ -231,6 +249,24 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null }
                 </>
               )}
 
+              {/* Threads-style Community badge when outside that community */}
+              {showCommunityBadge && (
+                <>
+                  <ChevronRight
+                    size={14}
+                    className="text-muted-foreground/50 shrink-0 -mx-0.5"
+                  />
+                  <Link
+                    href={`/communities/${post.community.slug}`}
+                    className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/15 transition truncate max-w-[140px] sm:max-w-[180px]"
+                    title={`In ${post.community.name}`}
+                  >
+                    <Users size={11} className="shrink-0" />
+                    <span className="truncate">{post.community.name}</span>
+                  </Link>
+                </>
+              )}
+
               <span className="text-xs text-muted-foreground/40 shrink-0 px-0.5">•</span>
               <Link
                 href={getPostUrl(post)}
@@ -250,13 +286,13 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null }
 
         {/* Top-right actions */}
         <div className="flex items-center gap-1 flex-shrink-0">
-          {/* Spin to Decide — only shown for poll posts */}
+          {/* Quick Pick — only shown for poll posts */}
           {post.hasPoll && post.pollOptions?.length > 0 && (
             <button
               onClick={() => setShowSpinModal(true)}
               className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold tracking-tight rounded-md border border-border/80 bg-muted/30 text-foreground hover:bg-muted transition"
             >
-              <Zap size={12} /> Decide
+              <Zap size={12} /> Quick Pick
             </button>
           )}
 
@@ -306,22 +342,29 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null }
         )}
       </div>
 
-      {/* Image Uploaded to Post */}
+      {/* Image Uploaded to Post (Threads-style natural aspect ratio, height-capped without cropping) */}
       {post.image && (
-        <div className="mb-3 w-full sm:rounded-2xl overflow-hidden bg-muted/20 border-y sm:border border-border/40 flex items-center justify-center max-h-[640px]">
-          <img
-            src={post.imageVariants?.md || post.imageVariants?.sm || post.image}
-            srcSet={
-              post.imageVariants
-                ? `${post.imageVariants.sm} 480w, ${post.imageVariants.md} 780w, ${post.imageVariants.lg} 1080w`
-                : undefined
-            }
-            sizes="(max-width: 480px) 480px, (max-width: 780px) 780px, 1080px"
-            alt="Post attachment"
-            className="w-full h-auto max-h-[640px] object-cover sm:object-contain bg-black/5"
-            loading="lazy"
-            decoding="async"
-          />
+        <div className="mb-3 px-4 sm:px-0">
+          <button
+            type="button"
+            onClick={() => setLightboxOpen(true)}
+            className="inline-block max-w-full rounded-2xl overflow-hidden border border-border/40 bg-muted/20 cursor-zoom-in focus:outline-none"
+            aria-label="Open image viewer"
+          >
+            <img
+              src={post.imageVariants?.md || post.imageVariants?.sm || post.image}
+              srcSet={
+                post.imageVariants
+                  ? `${post.imageVariants.sm} 480w, ${post.imageVariants.md} 780w, ${post.imageVariants.lg} 1080w`
+                  : undefined
+              }
+              sizes="(max-width: 480px) 480px, (max-width: 780px) 780px, 1080px"
+              alt="Post attachment"
+              className="block w-auto max-w-full h-auto max-h-[380px] sm:max-h-[460px] object-contain"
+              loading="lazy"
+              decoding="async"
+            />
+          </button>
         </div>
       )}
 
@@ -360,28 +403,88 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null }
         </div>
       )}
 
-      {/* Multi-Entity VS Comparison Chips (Single entities are rendered in the Threads-style header above) */}
+      {/* Multi-Entity Threads-style Horizontal Carousel (up to 20 items; single entities render in header) */}
       {visibleEntities.length > 1 && (
-        <div className="px-4 sm:px-0 mb-4 flex flex-wrap items-center gap-1.5">
-          {visibleEntities.map((entity, idx) => (
-            <span
-              key={`${entity.type}-${entity.externalId || entity.slug || idx}`}
-              className="inline-flex items-center gap-1.5"
-            >
-              <ContentRefCard
-                href={getEntityHref(entity)}
-                image={entity.image}
-                title={entity.title}
-                type={entity.type}
-                compact
-              />
-              {idx < visibleEntities.length - 1 && (
-                <span className="text-[11px] font-black uppercase text-muted-foreground/60 tracking-wider px-0.5">
-                  vs
-                </span>
-              )}
-            </span>
-          ))}
+        <div className="relative group/carousel mb-3">
+          {visibleEntities.length > 3 && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  entityScrollerRef.current?.scrollBy({ left: -420, behavior: "smooth" });
+                }}
+                aria-label="Scroll left"
+                className="hidden sm:flex items-center justify-center absolute left-2 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-background/90 border border-border/80 text-foreground shadow-md opacity-0 group-hover/carousel:opacity-100 transition-opacity hover:bg-background"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  entityScrollerRef.current?.scrollBy({ left: 420, behavior: "smooth" });
+                }}
+                aria-label="Scroll right"
+                className="hidden sm:flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-background/90 border border-border/80 text-foreground shadow-md opacity-0 group-hover/carousel:opacity-100 transition-opacity hover:bg-background"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </>
+          )}
+          <div
+            ref={entityScrollerRef}
+            className="flex items-stretch gap-2.5 overflow-x-auto pb-2 snap-x snap-mandatory px-4 sm:px-0 scrollbar-hide"
+            style={{ scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}
+          >
+            {visibleEntities.slice(0, 20).map((entity, idx) => {
+              const EntityIcon = ENTITY_TYPE_ICONS[entity.type] || Hash;
+              const entityHref = getEntityHref(entity);
+              const entityTitle = entity.title || "Untitled";
+              const canPreview = PREVIEWABLE_ENTITY_TYPES.has(String(entity.type || "").toLowerCase());
+              return (
+                <Link
+                  key={`${entity.type}-${entity.externalId || entity.slug || idx}`}
+                  href={entityHref}
+                  title={entityTitle}
+                  aria-label={entityTitle}
+                  className="w-[142px] sm:w-[160px] aspect-[2/3] flex-shrink-0 snap-start bg-muted border border-border/50 rounded-xl overflow-hidden transition-all duration-200 group shadow-2xs select-none"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!canPreview) return;
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    setPreviewEntity({
+                      type: entity.type,
+                      slug: entity.slug,
+                      entityId: entity.externalId || entity.id,
+                      title: entity.title,
+                      image: entity.image,
+                      href: entityHref,
+                    });
+                  }}
+                >
+                  {entity.image ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={entity.image}
+                      alt={entityTitle}
+                      loading="lazy"
+                      decoding="async"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex flex-col items-center justify-center p-3 text-muted-foreground/70">
+                      <EntityIcon className="w-6 h-6 mb-1.5" />
+                      <span className="text-xs font-bold text-center line-clamp-3 break-words">
+                        {entityTitle}
+                      </span>
+                    </div>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -456,8 +559,52 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null }
         </div>
       )}
 
+      {/* Quoted / Remixed Post Card */}
+      {post.quotedPost?.postId && (
+        <div className="mb-3 px-4 sm:px-0">
+          <Link
+            href={getPostUrl({ _id: post.quotedPost.postId, slug: post.quotedPost.slug })}
+            onClick={(e) => e.stopPropagation()}
+            className="flex items-start justify-between gap-3 rounded-2xl border border-border/70 bg-muted/20 hover:bg-muted/35 p-3 transition-colors"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-xs mb-1">
+                <span className="w-5 h-5 rounded-full bg-primary/10 text-primary text-[10px] font-bold flex items-center justify-center shrink-0">
+                  {(post.quotedPost.authorName || "S").charAt(0).toUpperCase()}
+                </span>
+                <span className="font-bold text-foreground truncate">
+                  {post.quotedPost.authorName || "Someone"}
+                </span>
+                {post.quotedPost.createdAt && (
+                  <>
+                    <span className="text-muted-foreground/40">•</span>
+                    <span className="text-muted-foreground/70 font-medium whitespace-nowrap">
+                      {timeAgo(post.quotedPost.createdAt)}
+                    </span>
+                  </>
+                )}
+              </div>
+              {post.quotedPost.content && (
+                <p className="text-xs sm:text-sm text-foreground/85 line-clamp-3 leading-relaxed whitespace-pre-wrap">
+                  {post.quotedPost.content}
+                </p>
+              )}
+            </div>
+            {post.quotedPost.image && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={post.quotedPost.image}
+                alt="Quoted post attachment"
+                loading="lazy"
+                className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl object-cover shrink-0 border border-border/50 bg-muted"
+              />
+            )}
+          </Link>
+        </div>
+      )}
+
       {/* Footer: Engagement bit */}
-      <div className="flex flex-wrap items-center gap-2.5 pt-2 sm:pt-3 px-4 sm:px-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 sm:pt-3 px-4 sm:px-0">
         <StatsBar
           entityType="post"
           entityId={post._id || post.id}
@@ -485,6 +632,11 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null }
             reactedByUser: { like: null }, // null = "not yet checked"
           }}
         />
+
+        <RemixButton
+          href={`/posts/create?quote=${encodeURIComponent(postId)}`}
+          title="Quote and remix this post"
+        />
       </div>
 
       {/* Universal Comments Section — togglable in feed, proactive in single view */}
@@ -505,6 +657,28 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null }
           options={post.pollOptions}
           title={post.title}
           onClose={() => setShowSpinModal(false)}
+        />
+      )}
+
+      {lightboxOpen && post.image && (
+        <PostMediaLightbox
+          post={post}
+          imageUrl={post.imageVariants?.lg || post.imageVariants?.md || post.image}
+          srcSet={
+            post.imageVariants
+              ? `${post.imageVariants.sm} 480w, ${post.imageVariants.md} 780w, ${post.imageVariants.lg} 1080w`
+              : undefined
+          }
+          commentCount={commentCount}
+          onCommentCountChange={setCommentCount}
+          onClose={() => setLightboxOpen(false)}
+        />
+      )}
+
+      {previewEntity && (
+        <EntityQuickViewSheet
+          entity={previewEntity}
+          onClose={() => setPreviewEntity(null)}
         />
       )}
     </article>

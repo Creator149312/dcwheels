@@ -6,7 +6,6 @@ import { Search, Loader2, Save, RefreshCw, Layers } from "lucide-react";
 import TopicInput from "@components/TopicInput";
 import toast from "react-hot-toast";
 
-const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
 
 export default function RelatedTopicsBulkManager() {
   const { data: session } = useSession();
@@ -94,7 +93,7 @@ export default function RelatedTopicsBulkManager() {
     }
   };
 
-  const isAdmin = session?.user?.email === ADMIN_EMAIL;
+  const isAdmin = session?.user?.role === "admin";
   if (!isAdmin && session) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-6">

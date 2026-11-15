@@ -3,6 +3,9 @@ import { NextResponse } from 'next/server';
 import { connectMongoDB } from '@/lib/mongodb';
 import Wheel from '@models/wheel';
 import Tag from '@models/tag';
+import { getServerSession } from "next-auth";
+import { authOptions } from "@app/api/auth/[...nextauth]/route";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
 // export async function POST(req) {
 //   await connectMongoDB();
@@ -141,6 +144,10 @@ import Tag from '@models/tag';
 // }
 
 export async function POST() {
+  if (!(await requireAdminSession(await getServerSession(authOptions)))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   await connectMongoDB();
 
   try {

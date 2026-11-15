@@ -55,7 +55,30 @@ const WheelWithInputContentEditable = ({
   const searchParams = useSearchParams();
   const isEditMode = searchParams.get("edit") === "true";
 
-  const quizState = useQuizState();
+  const quizState = useQuizState(wheelId);
+
+  useEffect(() => {
+    const totalQuestions = Array.isArray(newSegments) ? newSegments.length : 0;
+    if (wheelType !== "quiz" || !wheelId || totalQuestions === 0 || quizState.totalAnswered < totalQuestions) return;
+
+    const completionKey = `SpinpapaQuizCompletion_${wheelId}_${quizState.attemptId}`;
+    try {
+      if (sessionStorage.getItem(completionKey)) return;
+      sessionStorage.setItem(completionKey, "1");
+    } catch {
+      return;
+    }
+
+    fetch("/api/wheel-analytics/quiz-completion", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ wheelId, attemptId: quizState.attemptId }),
+    }).then((response) => {
+      if (!response.ok) sessionStorage.removeItem(completionKey);
+    }).catch(() => {
+      sessionStorage.removeItem(completionKey);
+    });
+  }, [wheelId, wheelType, newSegments, quizState.totalAnswered, quizState.attemptId]);
 
   const isWheelsCreatePage = currentPath === "/wheels/create";
 
@@ -272,7 +295,7 @@ const WheelWithInputContentEditable = ({
             <QuizCard
               segment={winner}
               segmentIndex={prizeNumber}
-              totalSegments={(segData || []).filter((s) => s?.visible !== false).length}
+              totalSegments={Array.isArray(newSegments) ? newSegments.length : 0}
               quizState={quizState}
               setSegData={setSegData}
               onClose={() => setWinner(null)}

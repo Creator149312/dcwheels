@@ -33,9 +33,9 @@ export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const query = searchParams.get("query");
 
-  if (!query || query.trim().length < 3) {
+  if (!query || query.trim().length < 2) {
     return NextResponse.json(
-      { suggestions: [], error: "Query must be at least 3 characters." },
+      { suggestions: [], error: "Query must be at least 2 characters." },
       { status: 400 }
     );
   }

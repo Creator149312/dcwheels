@@ -11,11 +11,8 @@ import { getFeedItemsSafe } from "@/lib/feedService";
 import {
   extractId,
   resolveTitle,
-  optimizeTitle,
   buildPageMetadata,
-  buildAffiliateLinks,
   getRelatedPages,
-  fetchGameExtras,
 } from "@lib/topicPage";
 import TopicPageContentWrapper from "@components/TopicPageContentWrapper";
 import TopicPageLayout from "@app/(content)/_shared/TopicPageLayout";
@@ -55,8 +52,6 @@ export default async function GamePage({ params }) {
 
   const displayTitle = resolveTitle(pageDoc);
 
-  // Slow external and DB fetches are kicked off as Promises (no await)
-  const extrasPromise = fetchGameExtras(relatedId);
   const relatedPagesPromise = getRelatedPages(pageDoc.tags || [], pageDoc._id);
   const feedPromise = getFeedItemsSafe({ 
     type: "game", 
@@ -71,12 +66,9 @@ export default async function GamePage({ params }) {
         type="game"
         pageDoc={pageDoc}
         displayTitle={displayTitle}
-        affiliateLinks={buildAffiliateLinks("game", displayTitle)}
         relatedId={relatedId}
         tag={displayTitle}
-        extrasPromise={extrasPromise}
         relatedPagesPromise={relatedPagesPromise}
-        charactersPromise={Promise.resolve([])} // Cast carousel disabled for games
         feedPromise={feedPromise}
       />
     </TopicPageContentWrapper>

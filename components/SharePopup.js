@@ -9,12 +9,22 @@ export default function SharePopup({
   platforms = ["facebook", "twitter", "linkedin", "whatsapp", "telegram", "email"],
   variant = "simple",
   url: urlProp,
+  activityType = null,
+  activityId = null,
 }) {
   const [showPopup, setShowPopup] = useState(false);
   const [activeTab, setActiveTab] = useState("links"); // "links" | "qr"
   const [url, setUrl] = useState("");
   const [copied, setCopied] = useState(false);
   const qrCanvasRef = useRef(null);
+
+  const recordShareIntent = () => {
+    if (!activityType || !activityId) return;
+    fetch(`/api/activity/${activityType}/${encodeURIComponent(activityId)}/share`, {
+      method: "POST",
+      keepalive: true,
+    }).catch(() => {});
+  };
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -54,6 +64,7 @@ export default function SharePopup({
             title: "Check this out on SpinWheel",
             url: url || window.location.href,
           });
+          recordShareIntent();
           return;
         } catch (err) {
           // User aborted share sheet or unsupported payload; fallback to popup modal
@@ -65,11 +76,16 @@ export default function SharePopup({
     setShowPopup((prev) => !prev);
   };
 
-  const copyToClipboard = () => {
-    navigator.clipboard.writeText(url);
-    setCopied(true);
-    toast.success("Link copied!");
-    setTimeout(() => setCopied(false), 2000);
+  const copyToClipboard = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      recordShareIntent();
+      setCopied(true);
+      toast.success("Link copied!");
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error("Unable to copy link.");
+    }
   };
 
   const handleDownloadQR = () => {
@@ -182,6 +198,7 @@ export default function SharePopup({
                       href={platformLinks[p]}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={recordShareIntent}
                       className="hover:scale-110 active:scale-95 transition-transform p-1.5 rounded-full hover:bg-muted"
                       title={`Share on ${p}`}
                     >

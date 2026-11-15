@@ -4,8 +4,7 @@ import { authOptions } from "@app/api/auth/[...nextauth]/route";
 import OpenAI from "openai";
 import fs from "fs";
 import path from "path";
-
-const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -29,7 +28,7 @@ function loadMemory(type) {
 export async function POST(req) {
   try {
     const session = await getServerSession(authOptions);
-    if (session?.user?.email !== ADMIN_EMAIL) {
+    if (!(await requireAdminSession(session))) {
       return NextResponse.json({ message: "Forbidden" }, { status: 403 });
     }
 

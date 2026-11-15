@@ -318,6 +318,7 @@ export function useSaveWheel({ createdBy, segData, wheelData, wheelType }) {
     selectedWheel,
     selectedTopics,
     selectedTags,
+    communityId,
     e,
   }) => {
     setError("");
@@ -410,6 +411,7 @@ export function useSaveWheel({ createdBy, segData, wheelData, wheelType }) {
           wheelData: wheelDataToStore,
           type: wheelType || "basic",
           updatedAt: selectedWheel.updatedAt || undefined,
+          communityId: communityId || null,
         };
 
         if (relatedTopics) body.relatedTopics = relatedTopics;
@@ -476,6 +478,7 @@ export function useSaveWheel({ createdBy, segData, wheelData, wheelType }) {
           createdBy,
           wheelData: wheelDataToStore,
           type: wheelType || "basic",
+          communityId: communityId || null,
           ...(forkedFromWheelId ? { forkedFromWheelId } : {}),
         };
 

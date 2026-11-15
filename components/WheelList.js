@@ -73,6 +73,8 @@ export default function WordLists({ createdBy, userId }) {
                   <SharePopup
                     url={wheelLink}
                     variant="simple"
+                    activityType="wheel"
+                    activityId={item._id}
                   />
                   <RemoveListBtn id={item._id} type={"wheel"} />
                 </div>

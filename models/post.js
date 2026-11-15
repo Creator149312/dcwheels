@@ -44,6 +44,15 @@ const postSchema = new Schema(
       required: true,
       index: true,
     },
+    communityId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Community",
+      default: null,
+    },
+    excludedFromCommunityIds: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Community" }],
+      default: [],
+    },
     
     // Denormalized author info for high-performance feed fetching
     authorName: {
@@ -138,6 +147,22 @@ const postSchema = new Schema(
       siteName: String,
     },
 
+    // Quote-Remix reference (Threads-style embedded parent post snapshot)
+    quotedPost: {
+      type: {
+        postId: { type: mongoose.Schema.Types.ObjectId, ref: "Post", default: null },
+        slug: { type: String, default: null },
+        authorName: { type: String, default: null },
+        authorHandle: { type: String, default: null },
+        content: { type: String, default: null },
+        image: { type: String, default: null },
+        hasPoll: { type: Boolean, default: false },
+        createdAt: { type: Date, default: null },
+        _id: false,
+      },
+      default: null,
+    },
+
     sourceUrl: { type: String, default: null },
     sourceKey: { type: String, default: null },
     automationKey: { type: String, default: null },
@@ -185,6 +210,7 @@ const postSchema = new Schema(
       default: 0,
       min: 0,
     },
+    shareCount: { type: Number, default: 0, min: 0 },
     
     // Visibility
     isPublic: {
@@ -320,6 +346,11 @@ postSchema.index(
 postSchema.index(
   { userId: 1, isPublic: 1, createdAt: -1 },
   { partialFilterExpression: { isDeleted: false, shadowBanned: false } }
+);
+
+postSchema.index(
+  { communityId: 1, isPublic: 1, hotScore: -1, _id: -1 },
+  { partialFilterExpression: { isDeleted: false, shadowBanned: false, isPublic: true } }
 );
 
 /**

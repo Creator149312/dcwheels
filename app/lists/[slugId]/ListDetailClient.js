@@ -6,8 +6,9 @@ import { useSession } from "next-auth/react";
 import toast from "react-hot-toast";
 import { Trash2, Pencil, Zap, X, Image as ImageIcon, Eye, EyeOff, ArrowUpDown, Loader2, Plus, Layers, ListOrdered, Trophy, GitFork } from "lucide-react";
 import dynamic from "next/dynamic";
-import { createSegment } from "@utils/segmentUtils";
+import RemixButton from "@components/RemixButton";
 import { getListUrl } from "@utils/UrlHandler";
+import { buildWheelFromList } from "@utils/listToWheelBridge";
 
 import AddItemPanel from "./components/AddItemPanel";
 import ListItems from "./components/ListItems";
@@ -227,54 +228,13 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
 
   // ✅ Spin this list on the home wheel
   function spinList(overrideItems = null, customTitle = null) {
-    const itemsToSpin = Array.isArray(overrideItems) ? overrideItems : list.items;
-    const segments = itemsToSpin
-      .map((i) => {
-        if (i.type === "entity") {
-          return createSegment(i.name, {
-            type: "entity",
-            image: i.image || null,
-            payload: {
-              entityType: i.entityType || null,
-              entityId: i.entityId || i._id || null,
-              slug: i.slug || null,
-            },
-            // Top-level entityType / slug intentionally omitted — they live
-            // in `payload` only. WinnerPopup reads payload.entityType first.
-          });
-        }
-        return i.word
-          ? createSegment(i.word, {
-              type: i.wordData?.startsWith("data:image") || i.wordData?.startsWith("http") ? "image" : "basic",
-              image: i.wordData?.startsWith("data:image") || i.wordData?.startsWith("http") ? i.wordData : null,
-            })
-          : null;
-      })
-      .filter(Boolean);
-
-    if (segments.length === 0) return;
-
-    const wheelObject = {
-      title: customTitle || list.name,
-      description: list.description || "",
-      type: "basic",
-      data: segments,
-      wheelData: {
-        segColors: [
-          "#EE4040", "#F0CF50", "#815CD1", "#3DA5E0",
-          "#34A24F", "#F9AA1F", "#EC3F3F", "#FF9000",
-        ],
-        spinDuration: 5,
-        maxNumberOfOptions: 100,
-        innerRadius: 15,
-        removeWinnerAfterSpin: false,
-        customPopupDisplayMessage: "The Winner is...",
-        fontSize: 1,
-      },
-    };
-
-    localStorage.setItem("SpinpapaWheel", JSON.stringify(wheelObject));
-    router.push("/wheels/create");
+    const targetUrl = buildWheelFromList({
+      list,
+      overrideItems,
+      customTitle,
+    });
+    if (!targetUrl) return;
+    router.push(targetUrl);
   }
 
   // ✅ Copy this list into the create-page draft so anyone can fix/remix it as their own
@@ -620,13 +580,13 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
       {isContentMode && (
         <div className="mb-4 flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-50/80 dark:bg-emerald-950/40 p-3 text-emerald-900 dark:text-emerald-200 backdrop-blur-sm shadow-sm">
           <Zap size={18} className="flex-shrink-0 text-emerald-600 dark:text-emerald-400" />
-          <span className="text-sm font-medium flex-1">You&apos;re in Content Wheel mode. Click <strong>Spin this List</strong> to load it into the wheel.</span>
+          <span className="text-sm font-medium flex-1">You&apos;re in Content Wheel mode. Click <strong>Quick Pick</strong> to load this list into the wheel.</span>
           <button
             onClick={spinList}
             disabled={list.items.length === 0}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold rounded-full shadow transition-all active:scale-95"
           >
-            <Zap size={13} /> Spin Now
+            <Zap size={13} /> Quick Pick
           </button>
         </div>
       )}
@@ -640,7 +600,7 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-primary hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed text-primary-foreground text-sm font-bold rounded-xl shadow transition-all active:scale-95 group"
           >
             <Zap size={18} className="fill-current group-hover:scale-110 transition-transform" />
-            Spin to Pick
+            Quick Pick
           </button>
         </div>
       ) : (
@@ -779,21 +739,17 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
               className="inline-flex items-center gap-1.5 px-4 py-2 sm:px-5 sm:py-2.5 bg-primary hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed text-primary-foreground text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-all active:scale-95 shrink-0"
             >
               <Zap size={15} className="fill-current" />
-              <span>Spin this List</span>
+              <span>Quick Pick</span>
             </button>
 
-            <button
+            <RemixButton
               onClick={remixList}
               disabled={list.items.length === 0}
-              className="inline-flex items-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 border border-border bg-background hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed text-foreground text-xs sm:text-sm font-bold rounded-xl transition-all active:scale-95 shrink-0"
+              variant="detail"
+              label={isOwner ? "Duplicate" : "Remix"}
+              count={list.forkCount || 0}
               title={isOwner ? "Duplicate this list as a new draft" : "Make your own version of this list"}
-            >
-              <GitFork size={15} />
-              <span>{isOwner ? "Duplicate" : "Remix"}</span>
-              {list.forkCount > 0 && (
-                <span className="text-muted-foreground font-semibold">{list.forkCount}</span>
-              )}
-            </button>
+            />
 
             <div className="flex-1" />
 

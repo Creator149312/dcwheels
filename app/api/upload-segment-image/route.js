@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { put } from "@vercel/blob";
 import sharp from "sharp";
+import { sessionUserId } from "@utils/SessionData";
+import { checkRateLimit, getIpFromRequest, rateLimitResponse } from "@lib/rateLimit";
 
 const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const MAX_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB
@@ -27,6 +29,14 @@ function parseDataUrl(dataUrl) {
 }
 
 export async function POST(req) {
+  const ip = getIpFromRequest(req);
+  const { limited, retryAfter } = await checkRateLimit(ip, "/api/upload-segment-image");
+  if (limited) return rateLimitResponse(retryAfter);
+
+  if (!(await sessionUserId())) {
+    return NextResponse.json({ error: "Sign in to upload images." }, { status: 401 });
+  }
+
   try {
     const contentType = req.headers.get("content-type") || "";
 

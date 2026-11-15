@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 
-const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
 const PAGE_SIZE = 100;
 
 // ── Wheel preview canvas helpers ─────────────────────────────────────────────
@@ -499,7 +498,7 @@ function BatchProgress({ log, isRunning, done, total, remaining, onStop, onNextB
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function WheelTagManagerPage() {
   const { status, data: session } = useSession();
-  const isAdmin = session?.user?.email === ADMIN_EMAIL;
+  const isAdmin = session?.user?.role === "admin";
 
   const [docs, setDocs] = useState([]);
   const [total, setTotal] = useState(0);

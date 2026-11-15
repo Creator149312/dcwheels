@@ -219,11 +219,13 @@ async function searchListsUncached(rawQuery, { limit = 15, skip = 0, matchedTopi
     title: 1,
     description: 1,
     userId: 1,
-    items: { $slice: 12 },
+    communityId: 1,
+    items: { $slice: 21 },
     likeCount: 1,
     commentCount: 1,
     slug: 1,
     format: 1,
+    tierConfig: 1,
     tags: 1,
     createdAt: 1,
   };
@@ -292,6 +294,7 @@ async function searchListsUncached(rawQuery, { limit = 15, skip = 0, matchedTopi
 
   const lists = sliceLists.map((r) => {
     const u = r.userId ? userMap.get(String(r.userId)) : null;
+    const rawItems = r.items || [];
     return {
       id: String(r._id),
       _id: String(r._id),
@@ -302,16 +305,18 @@ async function searchListsUncached(rawQuery, { limit = 15, skip = 0, matchedTopi
       authorName: u?.name || "Community",
       authorHandle: u?.username || null,
       description: r.description || "",
-      items: (r.items || []).map((item, idx) => ({
+      items: rawItems.slice(0, 20).map((item, idx) => ({
         ...item,
         _id: item._id ? String(item._id) : `${r._id}-${idx}`,
       })),
-      itemCount: r.items?.length || 0,
+      itemCount: rawItems.length,
+      hasMoreItems: rawItems.length > 20,
       likeCount: r.likeCount || 0,
       commentCount: r.commentCount || 0,
       isPublic: true,
       slug: r.slug || null,
       format: r.format || "standard",
+      tierConfig: r.tierConfig || null,
       tags: r.tags || [],
       createdAt:
         r.createdAt instanceof Date

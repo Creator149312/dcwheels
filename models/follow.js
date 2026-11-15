@@ -1,5 +1,7 @@
 // models/follow.js
-import mongoose, { Schema, models } from "mongoose";
+import mongoose from "mongoose";
+
+const { Schema, models } = mongoose;
 
 const FollowSchema = new Schema(
   {
@@ -10,7 +12,7 @@ const FollowSchema = new Schema(
       index: true,
     },
     entityId: {
-      // Supports ObjectId entities (user/topicpage/group) and string entities
+      // Supports ObjectId entities (user/topicpage/group/community) and string entities
       // like canonical tag slugs (e.g. "movies", "sci-fi").
       type: mongoose.Schema.Types.Mixed,
       required: true,
@@ -19,7 +21,7 @@ const FollowSchema = new Schema(
     entityType: {
       type: String,
       required: true,
-      enum: ["group", "user", "topicpage", "tag"],
+      enum: ["group", "user", "topicpage", "tag", "community"],
       index: true,
     },
   },

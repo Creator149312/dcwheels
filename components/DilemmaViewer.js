@@ -160,8 +160,8 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
                   ${loading ? "opacity-70 cursor-not-allowed" : ""}
                 `}
               >
-                {/* Threads-style Image Hero: clean 4:3 or 16:10 container showing the full image */}
-                <div className="relative w-full aspect-[4/3] sm:aspect-[16/10] bg-muted/40 overflow-hidden shrink-0">
+                {/* Square container with object-contain so portrait posters and landscape shots are never cropped */}
+                <div className="relative w-full aspect-square bg-muted/30 overflow-hidden shrink-0 p-1.5">
                   <img
                     src={option.imageVariants?.md || option.imageVariants?.sm || option.image}
                     srcSet={
@@ -171,7 +171,7 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
                     }
                     sizes="(max-width: 640px) 50vw, 360px"
                     alt={option.text}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                     loading="lazy"
                     decoding="async"
                   />

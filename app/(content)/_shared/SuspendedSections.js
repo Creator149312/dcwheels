@@ -10,6 +10,7 @@ import Image from "next/image";
 import TrailerButton from "@components/TrailerButton";
 import CharacterCarousel from "@components/CharacterCarousel";
 import InfiniteFeedStream from "@components/feed/InfiniteFeedStream";
+import { TopicFeedShell } from "./TopicThreadsView";
 
 // ── SKELETONS (FALLBACKS) ────────────────────────────────────────────────────
 
@@ -349,7 +350,9 @@ export async function SuspendedFeedStream({
   type,
   relatedId,
   tag,
-  docType = null
+  displayTitle = "",
+  slug = "",
+  cover = null,
 }) {
   const [feedData, relatedPages] = await Promise.all([
     feedPromise,
@@ -358,19 +361,24 @@ export async function SuspendedFeedStream({
 
   const initialFeed = feedData ? feedData.slice(0, 8) : [];
   const nextItem = feedData && feedData.length > 8 ? feedData[8] : null;
-  const stagePrefix = nextItem?._feedStage === "cat" ? "cat|" : "";
+  const stagePrefix = nextItem?._feedStage === "cat"
+    ? "cat|"
+    : nextItem?._feedStage === "community"
+      ? "comm|"
+      : "";
   const initialCursor = nextItem ? `${stagePrefix}${nextItem.hotScore ?? nextItem.createdAt}|${nextItem._id || nextItem.id}` : null;
 
   return (
-    <InfiniteFeedStream
-      initialItems={JSON.parse(JSON.stringify(initialFeed))}
+    <TopicFeedShell
       type={type}
-      externalId={relatedId}
+      relatedId={relatedId}
       tag={tag}
+      displayTitle={displayTitle || tag}
+      slug={slug}
+      cover={cover}
+      initialFeed={JSON.parse(JSON.stringify(initialFeed))}
+      initialCursor={initialCursor}
       relatedPages={JSON.parse(JSON.stringify(relatedPages))}
-      initialNextCursor={initialCursor}
-      currentContextId={relatedId}
-      docType={docType}
     />
   );
 }

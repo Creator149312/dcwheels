@@ -25,13 +25,13 @@ import { authOptions } from "@app/api/auth/[...nextauth]/route";
 import { connectMongoDB } from "@lib/mongodb";
 import Wheel from "@models/wheel";
 import OpenAI from "openai";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
-const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 async function requireAdmin() {
   const session = await getServerSession(authOptions);
-  return !!(session && session.user.email === ADMIN_EMAIL);
+  return Boolean(await requireAdminSession(session));
 }
 
 // Tag cleaner — enforces lowercase kebab-case

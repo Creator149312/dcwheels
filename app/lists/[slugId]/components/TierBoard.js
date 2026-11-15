@@ -234,15 +234,15 @@ export default function TierBoard({
               >
                 <span className="drop-shadow-sm">{tier.label}</span>
 
-                {/* Spin this Tier Action Button */}
+                {/* Quick Pick this Tier Action Button */}
                 {rowItems.length > 0 && onSpinTier && (
                   <button
                     type="button"
                     onClick={() => onSpinTier(rowItems, `${list.name} (${tier.label} Tier)`)}
                     className="mt-0 sm:mt-1.5 px-2 py-0.5 rounded-full bg-black/40 hover:bg-black/60 text-white text-[10px] sm:text-xs font-bold tracking-tight inline-flex items-center gap-1 transition-all shadow-xs"
-                    title={`Spin only ${tier.label} items`}
+                    title={`Quick Pick from ${tier.label} tier`}
                   >
-                    <Zap size={10} className="fill-current" /> Spin
+                    <Zap size={10} className="fill-current" /> Quick Pick
                   </button>
                 )}
               </div>

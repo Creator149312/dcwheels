@@ -40,6 +40,9 @@ export function useFeedCache({
   userId = '',
   docType = '',
   q = '',
+  communityId = '',
+  sort = '',
+  cacheScope = '',
   limit = 8,
   endpoint = '/api/feed', // API endpoint to use
   initialItems = [],
@@ -108,6 +111,8 @@ export function useFeedCache({
           ...(userId && { userId }),
           ...(docType && { docType }),
           ...(q && { q }),
+          ...(communityId && { communityId }),
+          ...(sort && { sort }),
           ...(cursor && { cursor }),
         });
 
@@ -119,11 +124,11 @@ export function useFeedCache({
         // Store in cache
         if (!cursor) {
           // First load: replace cache
-          feedCache.set(type, externalId, tag, newItems, nextCursor, userId, docType, q);
+          feedCache.set(type, externalId, tag, newItems, nextCursor, userId, docType, q, communityId, cacheScope);
           setItems(newItems);
         } else {
           // Pagination: append to cache
-          feedCache.append(type, externalId, tag, newItems, nextCursor, userId, docType, q);
+          feedCache.append(type, externalId, tag, newItems, nextCursor, userId, docType, q, communityId, cacheScope);
           setItems((prev) => [...prev, ...newItems]);
         }
 
@@ -145,7 +150,7 @@ export function useFeedCache({
         if (!isSWR) setLoading(false);
       }
     },
-    [type, externalId, tag, userId, docType, q, limit, endpoint, requestPage]
+    [type, externalId, tag, userId, docType, q, communityId, sort, cacheScope, limit, endpoint, requestPage]
   );
 
   /**
@@ -162,11 +167,11 @@ export function useFeedCache({
    * Refresh feed (clear cache and reload)
    */
   const refresh = useCallback(() => {
-    feedCache.clear(type, externalId, tag, userId, docType, q);
+    feedCache.clear(type, externalId, tag, userId, docType, q, communityId, cacheScope);
     cursorRef.current = null;
     setLoading(true);
     fetchFeed(null);
-  }, [type, externalId, tag, userId, docType, q, fetchFeed]);
+  }, [type, externalId, tag, userId, docType, q, communityId, cacheScope, fetchFeed]);
 
   const retry = useCallback(() => {
     if (fetchingRef.current) return;
@@ -214,12 +219,12 @@ export function useFeedCache({
     initialLoadDone.current = true;
 
     // Try to use cached items first
-    const cachedItems = feedCache.get(type, externalId, tag, userId, docType, q);
+    const cachedItems = feedCache.get(type, externalId, tag, userId, docType, q, communityId, cacheScope);
 
     if (cachedItems && cachedItems.length > 0) {
       // Show cached items immediately
       setItems(cachedItems);
-      const lastCursor = feedCache.getLastCursor(type, externalId, tag, userId, docType, q);
+      const lastCursor = feedCache.getLastCursor(type, externalId, tag, userId, docType, q, communityId, cacheScope);
       cursorRef.current = lastCursor;
       setHasMore(lastCursor !== null);
       everFetchedRef.current = true;
@@ -229,7 +234,7 @@ export function useFeedCache({
     } else if (initialItems.length > 0) {
       // Already has initial items (SSR), don't fetch page 1
       // But we should store them in cache so they are available on next navigation
-      feedCache.set(type, externalId, tag, initialItems, initialNextCursor, userId, docType, q);
+      feedCache.set(type, externalId, tag, initialItems, initialNextCursor, userId, docType, q, communityId, cacheScope);
       // Ensure the cursorRef is synced with what we got from SSR
       cursorRef.current = initialNextCursor;
       setHasMore(initialNextCursor !== null);
@@ -243,7 +248,7 @@ export function useFeedCache({
       setHasMore(false);
       setLoading(false);
     }
-  }, [type, externalId, tag, userId, docType, q, fetchFeed, initialItems, initialNextCursor]);
+  }, [type, externalId, tag, userId, docType, q, communityId, cacheScope, fetchFeed, initialItems, initialNextCursor]);
 
   return {
     items,

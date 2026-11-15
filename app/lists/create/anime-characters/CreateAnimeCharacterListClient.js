@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
+import CommunitySelector from "@components/CommunitySelector";
 import {
   ArrowLeft,
   Loader2,
@@ -25,6 +26,7 @@ export default function CreateAnimeCharacterListClient() {
   const [selectedAnime, setSelectedAnime] = useState(null);
   const [listName, setListName] = useState("");
   const [isPublic, setIsPublic] = useState(true);
+  const [communityId, setCommunityId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -82,6 +84,7 @@ export default function CreateAnimeCharacterListClient() {
           animeName: selectedAnime.title?.default || selectedAnime.title?.english || "Anime",
           animeSlug: selectedAnime.slug,
           isPublic,
+          communityId,
           listName: listName.trim() || undefined,
         }),
       });
@@ -260,6 +263,13 @@ export default function CreateAnimeCharacterListClient() {
               Pre-filled with an SEO-friendly default. Edit if needed. The Tier Board toggle will be available on the list page.
             </p>
           </div>
+
+          <CommunitySelector
+            id="anime-list-community"
+            value={communityId}
+            onChange={setCommunityId}
+            disabled={loading}
+          />
 
           {/* Public Visibility */}
           <div className="pt-1">

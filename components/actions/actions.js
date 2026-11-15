@@ -1216,12 +1216,19 @@ export async function getWheelMeta(wheelId, userId = null) {
 
   // Run all 4 independent reads in parallel. Like/comment counts are
   // denormalized on the wheel document, so we skip countDocuments here.
+  const wheelFilter = {
+    _id: wheelObjectId,
+    isDeleted: { $ne: true },
+    $or: [{ isPublic: { $ne: false } }],
+  };
+  if (userObjectId) wheelFilter.$or.push({ userId: userObjectId });
+
   const [analytics, wheelDoc, userReact] = await Promise.all([
     WheelAnalytics.findOne({ wheel: wheelObjectId })
       .select("view_count spin_count segmentHits lastSpunAt")
       .lean(),
-    Wheel.findById(wheelObjectId)
-      .select("likeCount commentCount")
+    Wheel.findOne(wheelFilter)
+      .select("userId isPublic isDeleted likeCount commentCount")
       .lean(),
     userObjectId
       ? Reaction.findOne({
@@ -1233,6 +1240,8 @@ export async function getWheelMeta(wheelId, userId = null) {
           .lean()
       : Promise.resolve(null),
   ]);
+
+  if (!wheelDoc) return null;
 
   return {
     analytics: {

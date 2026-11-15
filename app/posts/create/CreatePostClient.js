@@ -9,7 +9,7 @@ import { compressImage } from "@utils/imageCompression";
 import { getListUrl } from "@utils/UrlHandler";
 import { normalizeTag } from "@lib/slug";
 import Image from "next/image";
-import DestinationSelector from "@components/DestinationSelector";
+import AboutTopicPicker, { resolveCommunityByParam } from "@components/AboutTopicPicker";
 
 function stripHtml(raw) {
   if (!raw) return "";
@@ -105,6 +105,7 @@ function CreatePostForm() {
   const wheelShareTitle = searchParams.get("wheelTitle");
   const wheelShareId = searchParams.get("wheelId");
   const postId = searchParams.get("postId");
+  const quoteId = searchParams.get("quote") || searchParams.get("remix");
   const spinTimestamp = searchParams.get("_spin_ts");
 
   const { data: session, status } = useSession();
@@ -121,7 +122,20 @@ function CreatePostForm() {
     { text: "", image: "" },
   ]);
   const [isPublic, setIsPublic] = useState(true);
+  const [quotedPost, setQuotedPost] = useState(null);
+  const communityParam = searchParams.get("community");
+  const [communityId, setCommunityId] = useState(null);
   const [wasOriginallyPublic, setWasOriginallyPublic] = useState(false);
+
+  // Pre-fill community from ?community=slug-or-id if not editing an existing post
+  useEffect(() => {
+    if (!communityParam || postId) return;
+    resolveCommunityByParam(communityParam).then((comm) => {
+      if (comm?.id) {
+        setCommunityId((prev) => prev || comm.id);
+      }
+    });
+  }, [communityParam, postId]);
   const [explicitTags, setExplicitTags] = useState([]);
   const [pollImagePreviews, setPollImagePreviews] = useState({});
   const [loading, setLoading] = useState(false);
@@ -218,6 +232,22 @@ function CreatePostForm() {
   }, [text, imagePreview, hasPoll, ogMeta]);
 
   useEffect(() => {
+    if (!quoteId || postId) return;
+    let cancelled = false;
+    fetch(`/api/post/${encodeURIComponent(quoteId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && data._id) {
+          setQuotedPost(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [quoteId, postId]);
+
+  useEffect(() => {
     if (postId && !initialLoadDone) {
       const loadPost = async () => {
         try {
@@ -225,6 +255,7 @@ function CreatePostForm() {
           if (res.ok) {
             const post = await res.json();
             setText(post.content);
+            setCommunityId(post.communityId ? String(post.communityId) : null);
             setImage(post.image || "");
             setImageVariants(post.imageVariants || null);
             setImagePreview(post.image || "");
@@ -751,7 +782,11 @@ function CreatePostForm() {
           : [],
         tags: extractedTags,
         isPublic,
+        communityId,
         ogMeta: !image && !hasPoll && !isInternal ? ogMeta : null,
+        ...(!postId && (quotedPost?._id || quotedPost?.postId)
+          ? { quotedPostId: String(quotedPost._id || quotedPost.postId) }
+          : {}),
       };
 
       const method = postId ? "PATCH" : "POST";
@@ -826,7 +861,7 @@ function CreatePostForm() {
             </div>
             
             <div className="flex-1 min-w-0 flex flex-col">
-              {/* Header bar: User Name & Sleek Inline Topic Pill (Threads style) */}
+              {/* Header bar: User Name */}
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                 <div className="flex items-center gap-2">
                   <div className="sm:hidden">
@@ -840,18 +875,21 @@ function CreatePostForm() {
                   </div>
                   <span className="font-bold text-sm text-foreground">{session?.user?.name || "User"}</span>
                 </div>
+              </div>
 
-                {/* Inline Topic Pill Selector */}
-                <div className="w-full sm:w-auto">
-                  <DestinationSelector
-                    value={entities}
-                    onChange={setEntities}
-                    locked={Boolean(cr_id && cr_type && cr_type !== "wheel")}
-                    onAddTagFallback={(tag) => {
-                      setText((prev) => `${prev.trim()} #${tag} `);
-                    }}
-                  />
-                </div>
+              {/* Unified "What is this about?" picker */}
+              <div className="mb-3">
+                <AboutTopicPicker
+                  entities={entities}
+                  onEntitiesChange={setEntities}
+                  communityId={communityId}
+                  onCommunityChange={(id) => setCommunityId(id)}
+                  locked={Boolean(cr_id && cr_type && cr_type !== "wheel")}
+                  onAddTagFallback={(tag) => {
+                    setText((prev) => `${prev.trim()} #${tag} `);
+                  }}
+                  disabled={loading}
+                />
               </div>
               
               <textarea
@@ -920,6 +958,31 @@ function CreatePostForm() {
                         <X size={16} />
                       </button>
                     )}
+                  </div>
+                )}
+
+                {quotedPost && (
+                  <div className="relative rounded-2xl border border-border bg-muted/20 p-3.5 mt-3">
+                    <button
+                      type="button"
+                      onClick={() => setQuotedPost(null)}
+                      aria-label="Remove quoted post"
+                      className="absolute top-2 right-2 p-1 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition"
+                    >
+                      <X size={14} />
+                    </button>
+                    <div className="flex items-center gap-2 mb-1.5 pr-6">
+                      <div className="w-5 h-5 rounded-full bg-primary/10 text-primary text-[10px] font-bold flex items-center justify-center shrink-0">
+                        {(quotedPost.authorName || "S").charAt(0).toUpperCase()}
+                      </div>
+                      <span className="text-xs font-bold text-foreground truncate">
+                        {quotedPost.authorName || "Someone"}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">Remixing post</span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-foreground/85 line-clamp-3 whitespace-pre-wrap">
+                      {quotedPost.content}
+                    </p>
                   </div>
                 )}
 

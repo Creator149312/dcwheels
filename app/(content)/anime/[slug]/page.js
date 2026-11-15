@@ -11,12 +11,8 @@ import { getFeedItemsSafe } from "@/lib/feedService";
 import {
   extractId,
   resolveTitle,
-  optimizeTitle,
   buildPageMetadata,
-  buildAffiliateLinks,
   getRelatedPages,
-  fetchAnimeExtras,
-  fetchAnimeCharacters,
 } from "@lib/topicPage";
 import TopicPageContentWrapper from "@components/TopicPageContentWrapper";
 import TopicPageLayout from "@app/(content)/_shared/TopicPageLayout";
@@ -56,10 +52,7 @@ export default async function AnimePage({ params }) {
 
   const displayTitle = resolveTitle(pageDoc);
 
-  // Slow external and DB fetches are kicked off as Promises (no await)
-  const extrasPromise = fetchAnimeExtras(relatedId);
   const relatedPagesPromise = getRelatedPages(pageDoc.tags || [], pageDoc._id);
-  const charactersPromise = fetchAnimeCharacters(relatedId);
   const feedPromise = getFeedItemsSafe({ 
     type: "anime", 
     externalId: String(relatedId),
@@ -73,12 +66,9 @@ export default async function AnimePage({ params }) {
         type="anime"
         pageDoc={pageDoc}
         displayTitle={displayTitle}
-        affiliateLinks={buildAffiliateLinks("anime", displayTitle)}
         relatedId={relatedId}
         tag={displayTitle}
-        extrasPromise={extrasPromise}
         relatedPagesPromise={relatedPagesPromise}
-        charactersPromise={charactersPromise}
         feedPromise={feedPromise}
       />
     </TopicPageContentWrapper>

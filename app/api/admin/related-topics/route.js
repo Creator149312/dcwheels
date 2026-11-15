@@ -3,14 +3,18 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@app/api/auth/[...nextauth]/route";
 import { connectMongoDB } from "@lib/mongodb";
 import Wheel from "@models/wheel";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
-const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
+const SYSTEM_USER_EMAIL = process.env.SYSTEM_USER_EMAIL || process.env.ADMIN_EMAIL;
 
 export async function GET(req) {
   try {
     const session = await getServerSession(authOptions);
-    if (!session || session.user.email !== ADMIN_EMAIL) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!(await requireAdminSession(session))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    if (!SYSTEM_USER_EMAIL) {
+      return NextResponse.json({ error: "System publisher email is not configured" }, { status: 503 });
     }
 
     const { searchParams } = new URL(req.url);
@@ -22,7 +26,7 @@ export async function GET(req) {
 
     await connectMongoDB();
 
-    const query = { createdBy: ADMIN_EMAIL };
+    const query = { createdBy: SYSTEM_USER_EMAIL };
     if (filter === "missing") {
       query.$or = [
         { relatedTopics: { $exists: false } },

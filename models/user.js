@@ -59,11 +59,33 @@ const userSchema = new Schema(
     role: {
       // "admin" when user is allowed privileged dashboard actions.
       // Default to "user" — admins are promoted manually in the DB or via
-      // the ADMIN_EMAIL env fallback in @utils/auth/isAdmin.
+      // the configured ADMIN_EMAIL bootstrap identity during sign-in.
       type: String,
       enum: ["user", "admin"],
       default: "user",
       index: true,
+    },
+    sessionVersion: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    adminMfaEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    adminMfaSecretEncrypted: {
+      type: String,
+      select: false,
+    },
+    adminMfaAttemptCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    adminMfaAttemptResetAt: {
+      type: Date,
+      default: null,
     },
     isPro: {
       type: Boolean,

@@ -2,9 +2,16 @@ import { connectMongoDB } from "@lib/mongodb";
 import Page from "@models/page";
 
 import { NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@app/api/auth/[...nextauth]/route";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
 //sending request to create a page
 export async function POST(request) {
+  if (!(await requireAdminSession(await getServerSession(authOptions)))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   const { title, content, slug, wheel } = await request.json();
 
   await connectMongoDB();

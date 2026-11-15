@@ -3,12 +3,14 @@
 import { useState, useEffect } from "react";
 import { X } from "lucide-react";
 import TagInput from "@components/TagInput";
+import CommunitySelector from "@components/CommunitySelector";
 
 export default function EditListModal({ isOpen, onClose, list, isSystem = false, onSave }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [format, setFormat] = useState("standard");
   const [tags, setTags] = useState([]);
+  const [communityId, setCommunityId] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -18,6 +20,7 @@ export default function EditListModal({ isOpen, onClose, list, isSystem = false,
       setDescription(list.description || "");
       setFormat(list.format || "standard");
       setTags(Array.isArray(list.tags) ? list.tags : []);
+      setCommunityId(list.communityId ? String(list.communityId) : null);
     }
   }, [list]);
 
@@ -27,7 +30,7 @@ export default function EditListModal({ isOpen, onClose, list, isSystem = false,
     setIsSaving(true);
     setError("");
     try {
-      await onSave({ name, description, tags, format });
+      await onSave({ name, description, tags, format, communityId });
     } catch (err) {
       setError(err.message || "Something went wrong");
     } finally {
@@ -127,6 +130,15 @@ export default function EditListModal({ isOpen, onClose, list, isSystem = false,
                 <option value="tiered">Tier List (S, A, B, C, D ranking board)</option>
               </select>
             </div>
+          )}
+
+          {!isSystem && (
+            <CommunitySelector
+              id="edit-list-community"
+              value={communityId}
+              onChange={setCommunityId}
+              disabled={isSaving}
+            />
           )}
 
           {/* Tags Field */}

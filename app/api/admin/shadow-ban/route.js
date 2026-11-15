@@ -6,7 +6,7 @@ import User from "@models/user";
 import Post from "@models/post";
 import Comment from "@models/comment";
 import { shadowBanUser } from "@lib/shadowBan";
-import { isAdminSession } from "@utils/auth/isAdmin";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
 /**
  * POST /api/admin/shadow-ban
@@ -16,14 +16,7 @@ import { isAdminSession } from "@utils/auth/isAdmin";
 export async function POST(req) {
   try {
     const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-    }
-
-    await connectMongoDB();
-
-    // Centralized admin gate (uses JWT role claim, falls back to env/legacy email).
-    if (!isAdminSession(session)) {
+    if (!(await requireAdminSession(session))) {
       return NextResponse.json({ message: "Forbidden" }, { status: 403 });
     }
 

@@ -5,7 +5,6 @@ import { useSession } from "next-auth/react";
 import Image from "next/image";
 import Link from "next/link";
 
-const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
 const TYPES = ["all", "anime", "movie", "game", "character"];
 const TYPE_COLORS = {
   anime: "bg-pink-500/15 text-pink-600 border-pink-300",
@@ -50,7 +49,7 @@ export default function PostGeneratorPage() {
   const [publishing, setPublishing] = useState(false);
   const [publishResult, setPublishResult] = useState(null);
 
-  const isAdmin = session?.user?.email === ADMIN_EMAIL;
+  const isAdmin = session?.user?.role === "admin";
 
   // ── Fetch topics (stage: list) ────────────────────────────────────────────
   const fetchTopics = useCallback(async (pageNum = 1, append = false) => {

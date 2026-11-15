@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
+import CommunitySelector from "@components/CommunitySelector";
 import {
   ArrowLeft,
   Loader2,
@@ -26,6 +27,7 @@ export default function CreateMovieListClient() {
   const [prompt, setPrompt] = useState("");
   const [listName, setListName] = useState("");
   const [isPublic, setIsPublic] = useState(true);
+  const [communityId, setCommunityId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -47,6 +49,7 @@ export default function CreateMovieListClient() {
         body: JSON.stringify({
           prompt: prompt.trim(),
           isPublic,
+          communityId,
           listName: listName.trim() || undefined,
         }),
       });
@@ -142,6 +145,13 @@ export default function CreateMovieListClient() {
               disabled={loading}
             />
           </div>
+
+          <CommunitySelector
+            id="movie-list-community"
+            value={communityId}
+            onChange={setCommunityId}
+            disabled={loading}
+          />
 
           {/* Public Visibility */}
           <div className="pt-1">

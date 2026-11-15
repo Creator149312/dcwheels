@@ -71,6 +71,12 @@ export default function LoginForm({ onSuccess, onCancel, embedded = false }) {
         return;
       }
 
+      const session = await getSession();
+      if (session?.user?.role === "admin") {
+        router.replace(`/dashboard/admin/security?returnTo=${encodeURIComponent(callbackUrl)}`);
+        return;
+      }
+
       if (onSuccess) {
         onSuccess();
         return;
@@ -79,7 +85,6 @@ export default function LoginForm({ onSuccess, onCancel, embedded = false }) {
       // Default destination is the user's profile. If a callbackUrl was
       // explicitly provided (e.g. user tried to access a protected page),
       // send them there instead.
-      const session = await getSession();
       const target = callbackUrl && callbackUrl !== "/dashboard" && callbackUrl !== "/u/me"
         ? callbackUrl
         : session?.user?.username

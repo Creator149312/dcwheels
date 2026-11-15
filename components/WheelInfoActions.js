@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useSession } from "next-auth/react";
 import StatsBar from "@app/(content)/[type]/StatsBar";
 import QuickSaveButton from "@components/QuickSaveButton";
+import RemixButton from "@components/RemixButton";
 import { Code2, BarChart2 } from "lucide-react";
 
 // Lazy-load on interaction only — removes embed and stats modal from
@@ -185,6 +186,11 @@ export default function WheelInfoActions({ wheelId, wheelTitle, wheelEntityType 
             itemTitle={wheelTitle}
             itemSlug={wheelSlug || wheelId}
             variant="button"
+          />
+
+          <RemixButton
+            href={`/wheels/create?remix=${encodeURIComponent(wheelId)}`}
+            title="Remix and customize your own wheel"
           />
 
           <button

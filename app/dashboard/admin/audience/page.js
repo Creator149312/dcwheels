@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
-import { isAdminSession } from "@utils/auth/isAdmin";
 
 const PERIODS = [7, 30, 90];
 
@@ -31,7 +30,7 @@ export default function AudienceDashboardPage() {
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const isAdmin = status === "authenticated" && isAdminSession(session);
+  const isAdmin = status === "authenticated" && session?.user?.role === "admin";
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -142,9 +141,14 @@ export default function AudienceDashboardPage() {
             </div>
           </section>
 
-          <Link href="/dashboard/admin/post-generator" className="inline-flex text-sm font-semibold text-primary hover:underline">
-            Open post generator
-          </Link>
+          <div className="flex flex-wrap gap-4">
+            <Link href="/dashboard/admin/post-generator" className="inline-flex text-sm font-semibold text-primary hover:underline">
+              Open post generator
+            </Link>
+            <Link href="/dashboard/admin/communities" className="inline-flex text-sm font-semibold text-primary hover:underline">
+              Manage communities
+            </Link>
+          </div>
         </>
       )}
     </main>

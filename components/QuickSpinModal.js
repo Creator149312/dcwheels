@@ -69,7 +69,7 @@ export default function QuickSpinModal({ options, title, onClose }) {
         <div className="flex items-start justify-between p-4 border-b border-border">
           <div>
             <p className="text-[11px] font-bold text-muted-foreground tracking-wider mb-0.5">
-              Spin to decide
+              Quick Pick
             </p>
             <h3 className="font-bold text-foreground text-sm line-clamp-2">{title}</h3>
           </div>

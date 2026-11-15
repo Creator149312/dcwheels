@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 
-const adminCommonID = "gauravsingh9314@gmail.com";
 const FALLBACK_COLORS = [
   "#ef4444",
   "#f97316",
@@ -176,7 +175,7 @@ export default function WheelPreviewGeneratorPage() {
     setLog((prev) => [line, ...prev].slice(0, 20));
   }, []);
 
-  const isAdmin = session?.user?.email === adminCommonID;
+  const isAdmin = session?.user?.role === "admin";
 
   const fetchMissingPreviewWheels = useCallback(async () => {
     setLoading(true);

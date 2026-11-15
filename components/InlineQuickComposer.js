@@ -20,6 +20,7 @@ import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { compressImage } from "@utils/imageCompression";
 import { normalizeTag } from "@lib/slug";
+import AboutTopicPicker from "@components/AboutTopicPicker";
 
 const TYPE_ICONS = {
   anime: Tv,
@@ -33,6 +34,9 @@ export default function InlineQuickComposer({
   mode = "inline", // "inline" | "modal"
   defaultTag = "",
   contentRef = null,
+  communityId = null,
+  communityName = "",
+  communitySlug = "",
   initialMode = "text", // "text" | "photo" | "poll"
   onClose,
 }) {
@@ -42,6 +46,10 @@ export default function InlineQuickComposer({
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [selectedCommunityId, setSelectedCommunityId] = useState(communityId);
+  const [selectedEntities, setSelectedEntities] = useState(() =>
+    contentRef ? [contentRef] : []
+  );
 
   // Photo state
   const [imagePreview, setImagePreview] = useState("");
@@ -178,13 +186,17 @@ export default function InlineQuickComposer({
   const handleOpenFullPage = () => {
     const params = new URLSearchParams();
     if (defaultTag) params.set("tag", defaultTag);
+    if (selectedCommunityId || communitySlug) {
+      params.set("community", communitySlug || selectedCommunityId);
+    }
     if (hasPoll) params.set("poll", "true");
-    if (contentRef?.externalId) params.set("cr_id", contentRef.externalId);
-    if (contentRef?.type) params.set("cr_type", contentRef.type);
-    if (contentRef?.slug) params.set("cr_slug", contentRef.slug);
-    if (contentRef?.title) params.set("cr_title", contentRef.title.slice(0, 100));
-    if (contentRef?.image && !contentRef.image.startsWith("data:") && contentRef.image.length < 500) {
-      params.set("cr_image", contentRef.image);
+    const activeRef = selectedEntities[0] || contentRef;
+    if (activeRef?.externalId) params.set("cr_id", activeRef.externalId);
+    if (activeRef?.type) params.set("cr_type", activeRef.type);
+    if (activeRef?.slug) params.set("cr_slug", activeRef.slug);
+    if (activeRef?.title) params.set("cr_title", activeRef.title.slice(0, 100));
+    if (activeRef?.image && !activeRef.image.startsWith("data:") && activeRef.image.length < 500) {
+      params.set("cr_image", activeRef.image);
     }
     if (text.trim()) {
       sessionStorage.setItem("post-draft", text.trim());
@@ -277,6 +289,7 @@ export default function InlineQuickComposer({
       }
 
       // 4. Create post via API
+      const activeRef = selectedEntities[0] || contentRef || null;
       const res = await fetch("/api/post/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -287,7 +300,9 @@ export default function InlineQuickComposer({
           hasPoll,
           pollOptions: hasPoll ? finalPollOptions : [],
           tags,
-          contentRef: contentRef || null,
+          contentRef: activeRef,
+          entities: selectedEntities,
+          communityId: selectedCommunityId || null,
           isPublic: true,
         }),
       });
@@ -318,7 +333,9 @@ export default function InlineQuickComposer({
               authorImage: session?.user?.image || null,
               userId: session?.user?.id || null,
               tags,
-              contentRef: contentRef || null,
+              contentRef: activeRef || null,
+              entities: selectedEntities,
+              communityId: selectedCommunityId || null,
               isPublic: true,
             },
           })
@@ -373,9 +390,15 @@ export default function InlineQuickComposer({
             </div>
           )}
 
-          {defaultTag && !contentRef && (
+          {defaultTag && !contentRef && !selectedCommunityId && (
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold truncate">
               #{defaultTag}
+            </span>
+          )}
+
+          {communityName && selectedCommunityId === communityId && (
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-semibold truncate">
+              In {communityName}
             </span>
           )}
         </div>
@@ -402,6 +425,20 @@ export default function InlineQuickComposer({
             </button>
           )}
         </div>
+      </div>
+
+      {/* Unified "What is this about?" compact picker */}
+      <div className="mb-2">
+        <AboutTopicPicker
+          compact
+          entities={selectedEntities}
+          onEntitiesChange={setSelectedEntities}
+          communityId={selectedCommunityId}
+          onCommunityChange={(id) => setSelectedCommunityId(id)}
+          locked={Boolean(contentRef?.externalId)}
+          onAddTagFallback={(tag) => setText((prev) => `${prev.trim()} #${tag} `)}
+          disabled={loading}
+        />
       </div>
 
       {/* Main Form Fields Container (scrollable in modal mode) */}

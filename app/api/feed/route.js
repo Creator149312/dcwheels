@@ -4,6 +4,8 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@app/api/auth/[...nextauth]/route";
 import { connectMongoDB } from "@lib/mongodb";
 import User from "@models/user";
+import Community from "@models/community";
+import mongoose from "mongoose";
 
 export async function GET(req) {
   try {
@@ -16,6 +18,19 @@ export async function GET(req) {
     const userId = searchParams.get("userId"); 
     const docType = searchParams.get("docType"); 
     const q = searchParams.get("q"); 
+    const communityId = searchParams.get("communityId");
+    const sort = searchParams.get("sort");
+
+    if (communityId) {
+      if (!mongoose.Types.ObjectId.isValid(communityId)) {
+        return NextResponse.json({ error: "Invalid community id." }, { status: 400 });
+      }
+      await connectMongoDB();
+      const activeCommunity = await Community.exists({ _id: communityId, status: "active" });
+      if (!activeCommunity) {
+        return NextResponse.json({ error: "Community not found." }, { status: 404 });
+      }
+    }
 
     let showPrivate = false;
     if (userId) {
@@ -38,6 +53,8 @@ export async function GET(req) {
       userId, 
       docType, 
       q,
+      communityId,
+      sort,
       limit: limit + 1, 
       cursor,
       showPrivate
@@ -64,9 +81,11 @@ export async function GET(req) {
           }
           return dt !== "list" && dt !== "topic";
         }) || null;
+    const cursorStage = cursor?.startsWith("cat|") || cursor?.startsWith("comm|");
     const isCatCursor = cursor && cursor.startsWith("cat|");
+    const isCommunityCursor = cursor && cursor.startsWith("comm|");
     const cursorParts = cursor ? cursor.split("|") : [];
-    const currentListOffset = isCatCursor
+    const currentListOffset = cursorStage
       ? (parseInt(cursorParts[3], 10) || 0)
       : (parseInt(cursorParts[2], 10) || 0);
     const hasInjectedSlot = items.some((i) => {
@@ -78,9 +97,10 @@ export async function GET(req) {
     let nextCursor = null;
     if (nextItem) {
       const isNextCat = nextItem._feedStage === "cat" || isCatCursor;
-      const stagePrefix = isNextCat ? "cat|" : "";
+      const isNextCommunity = nextItem._feedStage === "community" || isCommunityCursor;
+      const stagePrefix = isNextCat ? "cat|" : isNextCommunity ? "comm|" : "";
       const cursorScore =
-        userId || isDedicatedTopicFeed
+        userId || isDedicatedTopicFeed || sort === "recent"
           ? nextItem.createdAt
           : (nextItem.hotScore ?? nextItem.createdAt);
       nextCursor = (isDedicatedListFeed || isDedicatedTopicFeed)
@@ -94,11 +114,11 @@ export async function GET(req) {
       hasMore: !!nextCursor 
     });
 
-    // Cache at the CDN edge for 30 s; serve stale for up to 60 s while revalidating.
-    // Shared (public) feed only - no user-specific data in this response.
     res.headers.set(
       "Cache-Control",
-      "public, s-maxage=30, stale-while-revalidate=60"
+      showPrivate
+        ? "private, no-store"
+        : "public, s-maxage=30, stale-while-revalidate=60"
     );
 
     return res;

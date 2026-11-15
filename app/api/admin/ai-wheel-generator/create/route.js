@@ -10,6 +10,7 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@app/api/auth/[...nextauth]/route";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 import { connectMongoDB } from "@lib/mongodb";
 import Wheel from "@models/wheel";
 import Page from "@models/page";
@@ -17,7 +18,7 @@ import { slugify, normalizeTag } from "@lib/slug";
 
 async function requireAuth() {
   const session = await getServerSession(authOptions);
-  if (!session?.user?.email) {
+  if (!(await requireAdminSession(session))) {
     return { isValid: false, session: null };
   }
   return { isValid: true, session };
@@ -39,7 +40,7 @@ function generateDefaultColors(count) {
 export async function POST(request) {
   const { isValid, session } = await requireAuth();
   if (!isValid) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   try {

@@ -21,9 +21,12 @@ export async function GET(_request, { params }) {
 
     const meta = await getWheelMeta(id, userId);
     if (!meta) {
-      return NextResponse.json({ error: "Invalid wheelId" }, { status: 400 });
+      return NextResponse.json({ error: "Wheel not found" }, { status: 404 });
     }
-    return NextResponse.json({ meta }, { status: 200 });
+    return NextResponse.json(
+      { meta },
+      { status: 200, headers: { "Cache-Control": "private, no-store" } }
+    );
   } catch (error) {
     console.error("wheel meta fetch failed:", error);
     return NextResponse.json(

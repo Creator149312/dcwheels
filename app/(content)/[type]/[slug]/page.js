@@ -12,9 +12,7 @@ import { getFeedItemsSafe } from "@/lib/feedService";
 import {
   extractId,
   resolveTitle,
-  optimizeTitle,
   buildPageMetadata,
-  buildAffiliateLinks,
   getRelatedPages,
 } from "@lib/topicPage";
 import TopicPageContentWrapper from "@components/TopicPageContentWrapper";
@@ -55,23 +53,6 @@ export default async function GenericTopicPage({ params }) {
 
   const displayTitle = resolveTitle(pageDoc);
 
-  // Slow external and DB fetches are kicked off as Promises (no await).
-  // External fetchers are dynamically imported so only the relevant API
-  // client is loaded for the current content type.
-  const extrasPromise =
-    type === "movie" || type === "tv"
-      ? import("@lib/topicPage").then((m) => m.fetchMovieExtras(relatedId))
-      : type === "anime"
-      ? import("@lib/topicPage").then((m) => m.fetchAnimeExtras(relatedId))
-      : type === "game"
-      ? import("@lib/topicPage").then((m) => m.fetchGameExtras(relatedId))
-      : null;
-
-  const charactersPromise =
-    type === "anime"
-      ? import("@lib/topicPage").then((m) => m.fetchAnimeCharacters(relatedId))
-      : null;
-
   const relatedPagesPromise = getRelatedPages(pageDoc.tags || [], pageDoc._id);
   const feedPromise = getFeedItemsSafe({ 
     type, 
@@ -86,12 +67,9 @@ export default async function GenericTopicPage({ params }) {
         type={type}
         pageDoc={pageDoc}
         displayTitle={displayTitle}
-        affiliateLinks={buildAffiliateLinks(type, displayTitle)}
         relatedId={relatedId}
         tag={displayTitle}
-        extrasPromise={extrasPromise}
         relatedPagesPromise={relatedPagesPromise}
-        charactersPromise={charactersPromise}
         feedPromise={feedPromise}
       />
     </TopicPageContentWrapper>

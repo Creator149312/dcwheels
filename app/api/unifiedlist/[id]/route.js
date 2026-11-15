@@ -9,6 +9,7 @@ import { sessionUserId } from "@utils/SessionData";
 import { cleanupBlobAssets } from "@lib/blob-cleanup";
 import { syncListIndexedState } from "@lib/listIndexGate";
 import { validateContentSafety } from "@lib/contentSafety";
+import { resolveActivityCommunityId } from "@lib/activityCommunity";
 
 // GET is public/private depending on list.isPublic. The data itself is
 // tag-busted on mutations via revalidateTag, so we don't force dynamic on GET.
@@ -24,7 +25,7 @@ export async function GET(req, { params }) {
     // - Owner always allowed
     // - Non-owners allowed only if list.isPublic === true
     const list = await UnifiedList.findOne({ _id: id, isDeleted: { $ne: true } })
-      .select("_id userId name description tags createdAt updatedAt isPublic isSystem items format tierConfig slug")
+      .select("_id userId name description tags communityId relatedTopics createdAt updatedAt isPublic isSystem items format tierConfig slug")
       .lean();
 
     if (!list) {
@@ -49,6 +50,8 @@ export async function GET(req, { params }) {
       userId: list.userId,
       description: list.description,
       tags: list.tags || [],
+      communityId: list.communityId ? String(list.communityId) : null,
+      relatedTopics: list.relatedTopics || [],
       createdAt: list.createdAt,
       updatedAt: list.updatedAt,
       isPublic: list.isPublic ?? true,
@@ -108,9 +111,9 @@ export async function PUT(req, { params }) {
 
     // ✅ 2. Parse body
     const body = await req.json();
-    const { name, description, tags, format, tierConfig } = body;
+    const { name, description, tags, format, tierConfig, communityId, relatedTopics } = body;
 
-    if (!name && !description && !tags && !format && !tierConfig) {
+    if (!name && !description && !tags && !format && !tierConfig && communityId === undefined && relatedTopics === undefined) {
       return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
     }
 
@@ -132,6 +135,21 @@ export async function PUT(req, { params }) {
         { error: "List not found or access denied" },
         { status: 404 }
       );
+    }
+
+    if (list.isSystem && communityId !== undefined) {
+      return NextResponse.json({ error: "System lists cannot be assigned to a community." }, { status: 403 });
+    }
+    if (list.isSystem && relatedTopics !== undefined) {
+      return NextResponse.json({ error: "System lists cannot be assigned to subjects." }, { status: 403 });
+    }
+
+    const communityResult = await resolveActivityCommunityId(communityId, { currentId: list.communityId });
+    if (communityResult.error) {
+      return NextResponse.json({ error: communityResult.error }, { status: 400 });
+    }
+    if (communityResult.communityId !== undefined) {
+      list.communityId = communityResult.communityId;
     }
 
     // ✅ 4. Protect system lists — name and description cannot be changed by user
@@ -192,6 +210,14 @@ export async function PUT(req, { params }) {
     if (tags !== undefined && Array.isArray(tags)) {
       list.tags = tags;
     }
+    if (relatedTopics !== undefined) {
+      if (!Array.isArray(relatedTopics)) {
+        return NextResponse.json({ error: "Related subjects must be an array." }, { status: 400 });
+      }
+      list.relatedTopics = [...new Map(relatedTopics
+        .filter((topic) => topic && ["anime", "movie", "game", "character", "custom"].includes(topic.type) && typeof topic.id === "string" && topic.id.trim())
+        .map((topic) => [`${topic.type}:${topic.id.trim()}`, { type: topic.type, id: topic.id.trim() }])).values()];
+    }
 
     if (format !== undefined) {
       const VALID_FORMATS = ["standard", "ranked", "tiered"];
@@ -229,6 +255,8 @@ export async function PUT(req, { params }) {
           userId: list.userId,
           description: list.description,
           tags: list.tags,
+          communityId: list.communityId ? String(list.communityId) : null,
+          relatedTopics: list.relatedTopics || [],
           isPublic: list.isPublic ?? false,
           isSystem: list.isSystem ?? false,
           format: list.format || "standard",

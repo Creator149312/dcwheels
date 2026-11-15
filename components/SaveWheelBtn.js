@@ -19,7 +19,7 @@ import { Textarea } from "./ui/textarea";
 import { CloudUpload } from "lucide-react";
 import Tooltip from "./Tooltip";
 import { useSaveWheel } from "./useSaveWheel";
-import TagInput from "./TagInput";
+import AboutTopicPicker, { resolveCommunityByParam } from "@components/AboutTopicPicker";
 
 function useUrlTopic() {
   const [topic, setTopic] = useState(null);
@@ -63,9 +63,24 @@ export default function SaveWheelBtn({ segmentsData }) {
   const [showDataDialog, setShowDataDialog] = useState(false);
   const [selectedWheel, setSelectedWheel] = useState(null);
   const [selectedTags, setSelectedTags] = useState([]);
+  const [selectedEntities, setSelectedEntities] = useState([]);
+  const [communityId, setCommunityId] = useState(null);
   const [showUpdateDropdown, setShowUpdateDropdown] = useState(false);
   const urlTopic = useUrlTopic();
   const defaultsAppliedRef = useRef(false);
+
+  // Pre-fill community from ?community=slug-or-id when present
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const commParam = params.get("community");
+    if (!commParam) return;
+    resolveCommunityByParam(commParam).then((comm) => {
+      if (comm?.id) {
+        setCommunityId((prev) => prev || comm.id);
+      }
+    });
+  }, []);
 
   // Initialize title/description with defaults once when the dialog opens.
   // We gate this with a ref so clearing the input while editing doesn't
@@ -124,12 +139,22 @@ export default function SaveWheelBtn({ segmentsData }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const pickerTopics = selectedEntities
+      .filter((ent) => ent.type && (ent.externalId || ent.slug))
+      .map((ent) => ({ type: ent.type, id: ent.externalId || ent.slug }));
+    const mergedTopics = pickerTopics.length > 0
+      ? pickerTopics
+      : urlTopic
+      ? [urlTopic]
+      : [];
+
     const success = await saveWheel({
       title,
       description,
       selectedWheel,
-      selectedTopics: urlTopic ? [urlTopic] : [],
+      selectedTopics: mergedTopics,
       selectedTags,
+      communityId,
       e,
     });
     if (success) {
@@ -145,6 +170,7 @@ export default function SaveWheelBtn({ segmentsData }) {
     setSelectedTags(
       wheel && Array.isArray(wheel.tags) ? [...wheel.tags] : []
     );
+    setCommunityId(wheel?.communityId ? String(wheel.communityId) : null);
     setError(null);
   };
 
@@ -195,9 +221,11 @@ export default function SaveWheelBtn({ segmentsData }) {
                     type="button"
                     onClick={() => {
                       setSelectedWheel(null);
+                      setCommunityId(null);
                       setTitle("New Wheel");
                       setDescription("This is my new wheel");
                       setSelectedTags([]);
+                      setCommunityId(null);
                     }}
                     className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
                   >
@@ -304,30 +332,16 @@ export default function SaveWheelBtn({ segmentsData }) {
               />
             </div>
 
-            <div className="space-y-2">
-              <Label className="text-sm font-medium">Tags</Label>
-              <TagInput value={selectedTags} onChange={handleTagsChange} />
-              
-              {suggestedTags.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  <span className="text-xs text-muted-foreground mr-1 self-center">Suggestions:</span>
-                  {suggestedTags.map(tag => (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => {
-                        if (!selectedTags.includes(tag)) {
-                          handleTagsChange([...selectedTags, tag]);
-                        }
-                      }}
-                      className="text-xs bg-secondary/80 hover:bg-secondary px-2.5 py-1 rounded-full transition-colors font-medium"
-                    >
-                      +{tag}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <AboutTopicPicker
+              entities={selectedEntities}
+              onEntitiesChange={setSelectedEntities}
+              communityId={communityId}
+              onCommunityChange={(id) => setCommunityId(id)}
+              tags={selectedTags}
+              onTagsChange={handleTagsChange}
+              suggestedTags={suggestedTags}
+              disabled={isSaving}
+            />
 
             {urlTopic && (
               <div className="flex items-center gap-2 text-xs bg-muted/50 rounded-md px-3 py-2">

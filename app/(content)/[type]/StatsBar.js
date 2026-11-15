@@ -159,7 +159,14 @@ export default function StatsBar({
       )}
 
       {/* Share pill */}
-      {show.share && <SharePopup variant="buttoned" url={shareUrl} />}
+      {show.share && (
+        <SharePopup
+          variant="buttoned"
+          url={shareUrl}
+          activityType={["post", "wheel", "list"].includes(entityType) ? entityType : null}
+          activityId={entityId}
+        />
+      )}
 
       {/* Comment pill (Unified Engagement) */}
       {show.comment && (

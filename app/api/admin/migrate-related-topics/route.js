@@ -19,7 +19,7 @@
  *                   and a sample of any docs that look anomalous (entries
  *                   missing `type` or `id`).
  *
- * Access: gated on isAdminSession (role claim or legacy email fallback).
+ * Access: current admin session with verified MFA and a valid session version.
  */
 
 import { NextResponse } from "next/server";
@@ -27,11 +27,11 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@app/api/auth/[...nextauth]/route";
 import { connectMongoDB } from "@lib/mongodb";
 import Wheel from "@models/wheel";
-import { isAdminSession } from "@utils/auth/isAdmin";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
 async function requireAdmin() {
   const session = await getServerSession(authOptions);
-  return isAdminSession(session);
+  return Boolean(await requireAdminSession(session));
 }
 
 // ── Stage 1: count what would change ────────────────────────────────────────

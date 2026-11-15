@@ -5,7 +5,6 @@ import { useSession } from "next-auth/react";
 import Link from "next/link";
 
 const API = "/api/admin/pipeline";
-const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
 
 export default function AdminPipelinePage() {
   const { data: session, status } = useSession();
@@ -25,7 +24,7 @@ export default function AdminPipelinePage() {
 
   const isAdmin =
     status === "authenticated" &&
-    (session?.user?.role === "admin" || session?.user?.email === ADMIN_EMAIL);
+    session?.user?.role === "admin";
 
   async function fetchRecent() {
     setRecentLoading(true);

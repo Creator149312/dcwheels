@@ -7,7 +7,7 @@ import DailyAudienceMetric from "@models/dailyAudienceMetric";
 import Post from "@models/post";
 import PostDailyImpression from "@models/postDailyImpression";
 import PostVote from "@models/postVote";
-import { isAdminSession } from "@utils/auth/isAdmin";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
 function dayKey(date) {
   return new Date(date).toISOString().slice(0, 10);
@@ -15,7 +15,7 @@ function dayKey(date) {
 
 export async function GET(request) {
   const session = await getServerSession(authOptions);
-  if (!isAdminSession(session)) {
+  if (!(await requireAdminSession(session))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

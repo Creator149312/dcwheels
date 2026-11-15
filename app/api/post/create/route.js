@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import mongoose from "mongoose";
 import { revalidateTag } from "next/cache";
 import { connectMongoDB } from "@lib/mongodb";
 import Post from "@models/post";
@@ -7,6 +8,7 @@ import { sessionUser } from "@utils/SessionData";
 import { shadowBanUser } from "@lib/shadowBan";
 import { validateContentSafety } from "@lib/contentSafety";
 import { normalizeTag } from "@lib/slug";
+import { inferActivityCommunityId, resolveActivityCommunityId } from "@lib/activityCommunity";
 // Posts per minute that triggers a shadow-ban (rate limit)
 const RATE_LIMIT_PER_MINUTE = 10;
 
@@ -34,12 +36,19 @@ export async function POST(req) {
       imageVariants = null,
       contentRef = null,
       entities = null,
+      communityId,
       hasPoll = false,
       pollOptions = [],
       tags = [],
       isPublic = true,
       ogMeta = null,
+      quotedPostId = null,
     } = body;
+
+    const communityResult = await resolveActivityCommunityId(communityId);
+    if (communityResult.error) {
+      return NextResponse.json({ message: communityResult.error }, { status: 400 });
+    }
 
     // ── 1. Content Restrictions ─────────────────────────────────────────────
     // We treat the content as the master text, similar to Facebook/Threads.
@@ -241,6 +250,37 @@ export async function POST(req) {
       }
     }
 
+    const resolvedCommunityId = communityId === undefined && !communityResult.communityId
+      ? await inferActivityCommunityId([...finalEntities, finalContentRef].filter(Boolean), {
+          tags: normalizedTags,
+        })
+      : communityResult.communityId;
+
+    let quotedPost = null;
+    if (quotedPostId && mongoose.Types.ObjectId.isValid(quotedPostId)) {
+      const parentPost = await Post.findOne({
+        _id: quotedPostId,
+        isDeleted: false,
+        shadowBanned: false,
+        isPublic: true,
+      })
+        .select("_id slug authorName authorHandle content image imageVariants hasPoll createdAt")
+        .lean();
+
+      if (parentPost) {
+        quotedPost = {
+          postId: parentPost._id,
+          slug: parentPost.slug || null,
+          authorName: parentPost.authorName || "Someone",
+          authorHandle: parentPost.authorHandle || null,
+          content: (parentPost.content || "").slice(0, 300),
+          image: parentPost.imageVariants?.sm || parentPost.image || null,
+          hasPoll: !!parentPost.hasPoll,
+          createdAt: parentPost.createdAt || null,
+        };
+      }
+    }
+
     // Create post
     const post = new Post({
       userId: user._id,
@@ -257,6 +297,7 @@ export async function POST(req) {
         : null,
       contentRef: finalContentRef || null,
       entities: finalEntities,
+      ...(resolvedCommunityId ? { communityId: resolvedCommunityId } : {}),
       hasPoll: !!hasPoll,
       pollOptions: hasPoll
         ? pollOptions.map((opt) => ({
@@ -274,6 +315,7 @@ export async function POST(req) {
       tags: normalizedTags,
       isPublic: !!isPublic,
       ogMeta,
+      ...(quotedPost ? { quotedPost } : {}),
       shadowBanned: shouldShadowBan,
     });
 

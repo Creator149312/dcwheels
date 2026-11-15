@@ -10,7 +10,6 @@ import {
 import { getWheelUrl } from "@utils/UrlHandler";
 import { validateQuizSegments } from "@utils/Validator";
 
-const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
 const OPTION_LABELS = ["A", "B", "C", "D"];
 
 // ── Default blank segment ─────────────────────────────────────────────────────
@@ -195,7 +194,7 @@ export default function AdminQuizWheelsPage() {
   const { data: session, status } = useSession();
   const isAdmin =
     status === "authenticated" &&
-    (session?.user?.role === "admin" || session?.user?.email === ADMIN_EMAIL);
+    session?.user?.role === "admin";
 
   const [wheels, setWheels] = useState([]);
   const [loadingList, setLoadingList] = useState(true);

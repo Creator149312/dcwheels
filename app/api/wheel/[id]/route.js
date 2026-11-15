@@ -7,6 +7,7 @@ import { revalidateTag, revalidatePath } from "next/cache";
 import mongoose from "mongoose";
 import { syncWheelIndexedState } from "@lib/wheelIndexGate";
 import { validateContentSafety, validateWheelSegmentsSafety } from "@lib/contentSafety";
+import { resolveActivityCommunityId } from "@lib/activityCommunity";
 
 // Strip base64 images from segment data before persisting to DB.
 function sanitizeSegments(data) {
@@ -29,11 +30,11 @@ export async function PUT(request, { params }) {
     const { userId: sessionUserId } = sessionData;
 
     const { id } = params;
-    const { title, description, data, wheelData, relatedTopics, tags, type, updatedAt } =
+    const { title, description, data, wheelData, relatedTopics, tags, type, updatedAt, communityId } =
       await request.json();
 
     await connectMongoDB();
-    const existing = await Wheel.findById(id).select("userId updatedAt wheelType").lean();
+    const existing = await Wheel.findById(id).select("userId updatedAt wheelType communityId").lean();
     if (!existing) {
       return NextResponse.json({ error: "Wheel not found" }, { status: 404 });
     }
@@ -41,6 +42,11 @@ export async function PUT(request, { params }) {
 
     if (wheelUserId !== String(sessionUserId)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const communityResult = await resolveActivityCommunityId(communityId, { currentId: existing.communityId });
+    if (communityResult.error) {
+      return NextResponse.json({ error: communityResult.error }, { status: 400 });
     }
 
     // Optimistic locking check: if client sent an updatedAt timestamp, verify
@@ -101,6 +107,9 @@ export async function PUT(request, { params }) {
       update.tags = tags.filter(
         (t) => typeof t === "string" && t.trim().length > 0
       );
+    }
+    if (communityResult.communityId !== undefined) {
+      update.communityId = communityResult.communityId;
     }
 
     const updatedWheel = await Wheel.findByIdAndUpdate(id, update, { new: true }).lean();
@@ -184,10 +193,10 @@ export async function GET(request, { params }) {
 
     let wheel = null;
     if (mongoose.Types.ObjectId.isValid(id)) {
-      wheel = await Wheel.findById(id).lean();
+      wheel = await Wheel.findOne({ _id: id, isDeleted: { $ne: true } }).lean();
     }
     if (!wheel) {
-      wheel = await Wheel.findOne({ slug: id }).lean();
+      wheel = await Wheel.findOne({ slug: id, isDeleted: { $ne: true } }).lean();
     }
 
     if (!wheel || wheel.isPublic === false) {

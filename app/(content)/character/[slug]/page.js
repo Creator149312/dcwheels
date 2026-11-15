@@ -11,9 +11,7 @@ import { getFeedItemsSafe } from "@/lib/feedService";
 import {
   extractId,
   resolveTitle,
-  optimizeTitle,
   buildPageMetadata,
-  buildAffiliateLinks,
   getRelatedPages,
 } from "@lib/topicPage";
 import TopicPageContentWrapper from "@components/TopicPageContentWrapper";
@@ -66,12 +64,9 @@ export default async function CharacterPage({ params }) {
         type="character"
         pageDoc={pageDoc}
         displayTitle={displayTitle}
-        affiliateLinks={buildAffiliateLinks("character", displayTitle)}
         relatedId={relatedId}
         tag={displayTitle}
-        extrasPromise={Promise.resolve({ trailerKey: null, streaming: [] })}
         relatedPagesPromise={relatedPagesPromise}
-        charactersPromise={Promise.resolve([])}
         feedPromise={feedPromise}
       />
     </TopicPageContentWrapper>

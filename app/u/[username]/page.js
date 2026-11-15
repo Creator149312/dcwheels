@@ -10,6 +10,8 @@ import { getProfileLists, getProfileWheels, buildDashboardData } from "@lib/dash
 import { getFeedItemsSafe } from "@/lib/feedService";
 import ProfileHeader from "@components/ProfileHeader";
 import ProfileTabs from "@components/ProfileTabs";
+import CreatorParticipationSummary from "@components/CreatorParticipationSummary";
+import { getCreatorParticipation } from "@lib/creatorParticipation";
 
 /**
  * /u/[username] Profile Route
@@ -129,6 +131,7 @@ export default async function ProfilePage({ params }) {
         listsTotal: listsList.length,
         streak: 0 
       };
+  const participationStats = await getCreatorParticipation(user._id);
 
   const joinDate = new Date(user.createdAt).toLocaleDateString("en-US", {
     year: "numeric",
@@ -147,11 +150,14 @@ export default async function ProfilePage({ params }) {
           email: isOwner ? user.email : "", // Keep email private if not owner
           role: user.role,
           bio: user.bio || "",
+          followerCount: participationStats.followers,
         }}
         isOwner={isOwner}
         joinDate={joinDate}
         stats={stats}
       />
+
+      <CreatorParticipationSummary stats={participationStats} />
 
       {/* ── Tabs: Wheels, Lists, Posts, Activity ── */}
       <ProfileTabs

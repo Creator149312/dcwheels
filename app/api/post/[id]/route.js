@@ -7,9 +7,10 @@ import { sessionUser } from "@utils/SessionData";
 import { cleanupBlobAssets } from "@lib/blob-cleanup";
 import { validateContentSafety } from "@lib/contentSafety";
 import { updateTagCounts } from "@lib/tagUpdateHelper";
+import { resolveActivityCommunityId } from "@lib/activityCommunity";
 
 const POST_API_PROJECTION =
-  "userId content hasTruncation authorName authorHandle authorImage title image imageVariants ogMeta contentRef entities hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount tags sourceUrl expiresAt";
+  "userId content hasTruncation authorName authorHandle authorImage title image imageVariants ogMeta quotedPost contentRef entities communityId hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount tags sourceUrl expiresAt";
 
 /**
  * GET /api/post/[id]
@@ -71,13 +72,13 @@ export async function PATCH(req, { params }) {
     }
 
     const { id } = params;
-    const { content, image, imageVariants, contentRef, entities, hasPoll, pollOptions, tags, isPublic, ogMeta } = await req.json();
+    const { content, image, imageVariants, contentRef, entities, communityId, hasPoll, pollOptions, tags, isPublic, ogMeta } = await req.json();
 
     await connectMongoDB();
 
     const post = await Post.findById(id)
       .setOptions({ includeExpired: true })
-      .select("userId authorName isDeleted isPublic shadowBanned tags");
+      .select("userId authorName isDeleted isPublic shadowBanned tags communityId");
 
     if (!post) {
       return NextResponse.json({ message: "Post not found" }, { status: 404 });
@@ -91,6 +92,11 @@ export async function PATCH(req, { params }) {
     // so we rely solely on the stable userId comparison.
     if (!sessionData.userId || !post.userId || String(sessionData.userId) !== String(post.userId)) {
       return NextResponse.json({ message: "Forbidden" }, { status: 403 });
+    }
+
+    const communityResult = await resolveActivityCommunityId(communityId, { currentId: post.communityId });
+    if (communityResult.error) {
+      return NextResponse.json({ message: communityResult.error }, { status: 400 });
     }
 
     // Validate content
@@ -187,6 +193,7 @@ export async function PATCH(req, { params }) {
         : [];
     }
     if (tags !== undefined) updateData.tags = tags;
+    if (communityResult.communityId !== undefined) updateData.communityId = communityResult.communityId;
     if (entities !== undefined) {
       updateData.entities = Array.isArray(entities)
         ? entities.slice(0, 3).map((e) => ({

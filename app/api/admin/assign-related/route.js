@@ -4,8 +4,7 @@ import { connectMongoDB } from "@lib/mongodb";
 import Wheel from "@/models/wheel";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@app/api/auth/[...nextauth]/route";
-
-const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
 /**
  * Adds a {type, id} entry into the wheel's relatedTopics array. Idempotent —
@@ -18,7 +17,7 @@ const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
 export async function POST(req) {
   try {
     const session = await getServerSession(authOptions);
-    if (!session || session.user.email !== ADMIN_EMAIL) {
+    if (!(await requireAdminSession(session))) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 

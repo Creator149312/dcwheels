@@ -11,6 +11,7 @@ import { createImmutableGlobalSlug, getListUrl } from "@utils/UrlHandler";
 import { fetchAllAnimeCharacters, fetchWithTimeout } from "@lib/topicPage";
 import { slugify } from "@lib/slug";
 import OpenAI from "openai";
+import { inferActivityCommunityId, resolveActivityCommunityId } from "@lib/activityCommunity";
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -305,7 +306,13 @@ export async function POST(req) {
       animeSlug,      // e.g. "21-one-piece"
       isPublic = true,
       listName,       // optional custom title override
+      communityId,
     } = body;
+
+    const communityResult = await resolveActivityCommunityId(communityId);
+    if (communityResult.error) {
+      return NextResponse.json({ error: communityResult.error }, { status: 400 });
+    }
 
     if (!animeId || Number.isNaN(Number(animeId))) {
       return NextResponse.json({ error: "Anime ID is required" }, { status: 400 });
@@ -392,6 +399,16 @@ export async function POST(req) {
     // Create the list with a global slug
     const idForSlug = new mongoose.Types.ObjectId().toString();
     const slug = await createImmutableGlobalSlug({ title: baseName, id: idForSlug });
+    const resolvedCommunityId = communityId === undefined && !communityResult.communityId
+      ? await inferActivityCommunityId([
+          { type: "anime", relatedId: animeId, slug: animeSlug },
+          ...items.map((item) => ({
+            type: item.entityType,
+            relatedId: item.entityId,
+            slug: item.slug,
+          })),
+        ])
+      : communityResult.communityId;
 
     const newList = await UnifiedList.create({
       _id: idForSlug,
@@ -403,6 +420,7 @@ export async function POST(req) {
       isPublic: typeof isPublic === "boolean" ? isPublic : true,
       slug,
       format: listFormat,
+      ...(resolvedCommunityId ? { communityId: resolvedCommunityId } : {}),
     });
 
     const formatted = {

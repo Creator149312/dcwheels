@@ -9,17 +9,17 @@
  *   - Uses upsert so re-running is idempotent (won't overwrite manual edits
  *     to displayName or aliases that were set after the first seed).
  *
- * Admin-only: requires ADMIN_SEED_SECRET header to match ADMIN_SECRET env var.
+ * Admin-only: requires a current admin session with verified MFA.
  *
- * Usage:
- *   curl -X POST https://spinpapa.com/api/admin/tags/seed \
- *     -H "x-admin-secret: YOUR_SECRET"
  */
 
 import { NextResponse } from "next/server";
 import { connectMongoDB } from "@lib/mongodb";
 import Wheel from "@models/wheel";
 import Tag from "@models/tag";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@app/api/auth/[...nextauth]/route";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
 function toDisplayName(slug) {
   return slug
@@ -28,9 +28,9 @@ function toDisplayName(slug) {
 }
 
 export async function POST(request) {
-  const secret = request.headers.get("x-admin-secret");
-  if (!process.env.ADMIN_SECRET || secret !== process.env.ADMIN_SECRET) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const session = await getServerSession(authOptions);
+  if (!(await requireAdminSession(session))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   try {

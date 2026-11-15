@@ -30,7 +30,7 @@ export async function GET() {
         name: user?.name || "",
         username: user?.username || "",
       },
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     console.error("User settings GET error:", err);
     return NextResponse.json(

@@ -18,12 +18,14 @@ import {
   Hash,
   GitFork,
   ChevronDown,
+  Zap,
 } from "lucide-react";
 import { getListUrl } from "@utils/UrlHandler";
+import { buildWheelFromList } from "@utils/listToWheelBridge";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
 import CreateItemPanel from "./components/CreateItemPanel";
 import DraftItemsEditor from "./components/DraftItemsEditor";
-import TagInput from "@components/TagInput";
+import AboutTopicPicker, { resolveCommunityByParam } from "@components/AboutTopicPicker";
 
 const LS_DRAFT_KEY = "SpinpapaListDraft";
 
@@ -47,7 +49,19 @@ export default function CreateListClient() {
   const [format, setFormat] = useState("standard"); // "standard" | "tiered"
   const [tierConfig, setTierConfig] = useState(DEFAULT_TIERS);
   const [isPublic, setIsPublic] = useState(true);
+  const communityParam = searchParams.get("community");
+  const [communityId, setCommunityId] = useState(null);
+  const [selectedEntities, setSelectedEntities] = useState([]);
   const [items, setItems] = useState([]);
+
+  useEffect(() => {
+    if (!communityParam) return;
+    resolveCommunityByParam(communityParam).then((comm) => {
+      if (comm?.id) {
+        setCommunityId((prev) => prev || comm.id);
+      }
+    });
+  }, [communityParam]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [hasLoadedDraft, setHasLoadedDraft] = useState(false);
@@ -108,6 +122,8 @@ export default function CreateListClient() {
           if (typeof parsed.isPublic === "boolean") {
             setIsPublic(parsed.isPublic);
           }
+          if (parsed.communityId) setCommunityId(String(parsed.communityId));
+          if (Array.isArray(parsed.relatedTopics)) setSelectedEntities(parsed.relatedTopics);
           if (parsed.forkedFrom?.listId) {
             setForkedFrom(parsed.forkedFrom);
           }
@@ -143,6 +159,8 @@ export default function CreateListClient() {
         format,
         tierConfig,
         isPublic,
+        communityId,
+        relatedTopics: selectedEntities,
         items,
         forkedFrom,
         updatedAt: Date.now(),
@@ -151,7 +169,7 @@ export default function CreateListClient() {
     } catch (e) {
       console.warn("Failed to save draft to localStorage:", e);
     }
-  }, [name, description, tags, format, tierConfig, isPublic, items, forkedFrom, hasLoadedDraft]);
+  }, [name, description, tags, format, tierConfig, isPublic, communityId, selectedEntities, items, forkedFrom, hasLoadedDraft, loading]);
 
   useEffect(() => {
     if (!hasLoadedDraft || typeof window === "undefined") return;
@@ -232,6 +250,21 @@ export default function CreateListClient() {
     setShowClearConfirm(false);
   };
 
+  const handleSpinDraft = () => {
+    const targetUrl = buildWheelFromList({
+      list: {
+        name: name.trim() || "My List Spin",
+        description: description.trim(),
+        tags,
+        communityId,
+        items,
+      },
+    });
+    if (targetUrl) {
+      router.push(targetUrl);
+    }
+  };
+
   // Submit to API
   async function handleSubmit(e) {
     if (e) e.preventDefault();
@@ -262,6 +295,10 @@ export default function CreateListClient() {
           description: description.trim(),
           tags,
           isPublic,
+          communityId,
+          relatedTopics: selectedEntities
+            .filter((entity) => entity?.type && entity?.externalId)
+            .map((entity) => ({ type: entity.type, id: String(entity.externalId) })),
           format,
           tierConfig: format === "tiered" ? tierConfig : undefined,
           forkedFromListId: forkedFrom?.listId || undefined,
@@ -316,7 +353,7 @@ export default function CreateListClient() {
           Back
         </Link>
 
-        {/* Action Bar (Reset / Save buttons) */}
+        {/* Action Bar (Reset / Spin / Save buttons) */}
         <div className="flex items-center gap-2">
           {(name || items.length > 0) && (
             <button
@@ -326,6 +363,18 @@ export default function CreateListClient() {
             >
               <RotateCcw size={13} />
               <span>Clear Draft</span>
+            </button>
+          )}
+
+          {items.length > 0 && (
+            <button
+              type="button"
+              onClick={handleSpinDraft}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 font-bold text-xs sm:text-sm rounded-xl transition-all active:scale-95"
+              title="Spin this draft as a Wheel"
+            >
+              <Zap size={15} className="fill-current" />
+              <span>Spin Draft</span>
             </button>
           )}
 
@@ -439,7 +488,26 @@ export default function CreateListClient() {
               />
             </div>
 
-            {/* Collapsible Details (Description & Tags) */}
+            <AboutTopicPicker
+              entities={selectedEntities}
+              onEntitiesChange={(nextEntities) => {
+                setSelectedEntities(nextEntities);
+                // Also sync selected subject slugs as tags so list feed matching works seamlessly
+                const subjectTags = nextEntities
+                  .map((e) => (e.slug || e.title || "").toLowerCase().trim())
+                  .filter(Boolean);
+                if (subjectTags.length > 0) {
+                  setTags((prev) => Array.from(new Set([...prev, ...subjectTags])));
+                }
+              }}
+              communityId={communityId}
+              onCommunityChange={(id) => setCommunityId(id)}
+              tags={tags}
+              onTagsChange={setTags}
+              disabled={loading}
+            />
+
+            {/* Collapsible Details (Description) */}
             <div className="pt-0.5">
               <button
                 type="button"
@@ -449,20 +517,20 @@ export default function CreateListClient() {
                 <ChevronDown
                   size={15}
                   className={`transition-transform duration-200 ${
-                    showDetails || description.trim() || tags.length > 0 ? "rotate-180" : ""
+                    showDetails || description.trim() ? "rotate-180" : ""
                   }`}
                 />
                 <span>
-                  {showDetails || description.trim() || tags.length > 0
-                    ? "Hide description & tags"
-                    : "+ Add description & tags (optional)"}
+                  {showDetails || description.trim()
+                    ? "Hide description"
+                    : "+ Add description (optional)"}
                 </span>
-                {(description.trim() || tags.length > 0) && (
+                {description.trim() && (
                   <span className="w-1.5 h-1.5 rounded-full bg-violet-500 inline-block ml-0.5" />
                 )}
               </button>
 
-              {(showDetails || description.trim() || tags.length > 0) && (
+              {(showDetails || description.trim()) && (
                 <div className="space-y-3.5 mt-2.5 pt-1 border-t border-border/40 animate-in fade-in slide-in-from-top-1 duration-150">
                   {/* Description Textarea */}
                   <div>
@@ -482,18 +550,6 @@ export default function CreateListClient() {
                       onChange={(e) => setDescription(e.target.value)}
                       placeholder="Add notes, context, or why you ranked these items this way..."
                       className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all resize-y min-h-[80px]"
-                    />
-                  </div>
-
-                  {/* Tags Input */}
-                  <div>
-                    <label className="block text-xs font-bold text-foreground mb-1.5">
-                      Tags <span className="text-muted-foreground font-normal">(Optional, press Enter or comma to add)</span>
-                    </label>
-                    <TagInput
-                      value={tags}
-                      onChange={setTags}
-                      placeholder="e.g. anime, horror, top-10, movies..."
                     />
                   </div>
                 </div>

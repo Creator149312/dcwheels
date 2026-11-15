@@ -22,8 +22,8 @@ import { authOptions } from "@app/api/auth/[...nextauth]/route";
 import { connectMongoDB } from "@lib/mongodb";
 import Wheel from "@models/wheel";
 import OpenAI from "openai";
+import { requireAdminSession } from "@utils/auth/adminAccess";
 
-const ADMIN_EMAIL = "gauravsingh9314@gmail.com";
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 const cleanTag = (t) =>
@@ -93,7 +93,7 @@ function sparseFilter(systemUserId) {
 
 export async function POST(req) {
   const session = await getServerSession(authOptions);
-  if (!session || session.user.email !== ADMIN_EMAIL) {
+  if (!(await requireAdminSession(session))) {
     return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
   }
 
