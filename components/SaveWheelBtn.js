@@ -64,7 +64,7 @@ export default function SaveWheelBtn({ segmentsData }) {
   const [selectedWheel, setSelectedWheel] = useState(null);
   const [selectedTags, setSelectedTags] = useState([]);
   const [selectedEntities, setSelectedEntities] = useState([]);
-  const [communityId, setCommunityId] = useState(null);
+  const [communityId, setCommunityId] = useState(undefined);
   const [showUpdateDropdown, setShowUpdateDropdown] = useState(false);
   const urlTopic = useUrlTopic();
   const defaultsAppliedRef = useRef(false);
@@ -170,7 +170,9 @@ export default function SaveWheelBtn({ segmentsData }) {
     setSelectedTags(
       wheel && Array.isArray(wheel.tags) ? [...wheel.tags] : []
     );
-    setCommunityId(wheel?.communityId ? String(wheel.communityId) : null);
+    setCommunityId(
+      wheel ? (wheel.communityId ? String(wheel.communityId) : null) : undefined
+    );
     setError(null);
   };
 
@@ -221,11 +223,10 @@ export default function SaveWheelBtn({ segmentsData }) {
                     type="button"
                     onClick={() => {
                       setSelectedWheel(null);
-                      setCommunityId(null);
                       setTitle("New Wheel");
                       setDescription("This is my new wheel");
                       setSelectedTags([]);
-                      setCommunityId(null);
+                      setCommunityId(undefined);
                     }}
                     className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
                   >
@@ -340,6 +341,8 @@ export default function SaveWheelBtn({ segmentsData }) {
               tags={selectedTags}
               onTagsChange={handleTagsChange}
               suggestedTags={suggestedTags}
+              suggestionText={[title, description].filter(Boolean).join(" ")}
+              suggestionTags={selectedTags}
               disabled={isSaving}
             />
 

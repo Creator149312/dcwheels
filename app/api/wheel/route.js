@@ -144,7 +144,11 @@ export async function POST(request) {
         }
 
         const resolvedCommunityId = communityId === undefined && !communityResult.communityId
-          ? await inferActivityCommunityId(relatedTopics, { tags: normalizedWheelTags })
+          ? await inferActivityCommunityId(relatedTopics, {
+              tags: normalizedWheelTags,
+              text: [title, description].filter(Boolean).join(" "),
+              docType: "wheel",
+            })
           : communityResult.communityId;
 
         const creationData = await Wheel.create({

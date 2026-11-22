@@ -7,6 +7,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
+import { usePostComposer } from "@app/PostComposerProvider";
 import {
   Home,
   HomeIcon,
@@ -29,11 +30,6 @@ const SearchBar = dynamic(() => import("@components/SearchBar"));
 
 const NotificationBell = dynamic(
   () => import("@components/notifications/NotificationBell"),
-  { ssr: false }
-);
-
-const InlineQuickComposer = dynamic(
-  () => import("@components/InlineQuickComposer"),
   { ssr: false }
 );
 
@@ -74,10 +70,10 @@ export default function MobileNavChrome({ onToggleSidebar }) {
   const router = useRouter();
   const { data: session } = useSession();
   const openLoginPrompt = useLoginPrompt();
+  const openPostComposer = usePostComposer();
 
   const [isVisible, setIsVisible] = useState(true);
   const [createSheetOpen, setCreateSheetOpen] = useState(false);
-  const [mobilePostComposerOpen, setMobilePostComposerOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const lastScrollYRef = useRef(0);
@@ -212,7 +208,7 @@ export default function MobileNavChrome({ onToggleSidebar }) {
                 onClick={() => setLibraryOpen(false)}
               >
                 <LayoutGrid size={20} className="text-primary" />
-                {"Explore Wheels"}
+                {"Explore"}
               </Link>
             </div>
           </div>
@@ -251,7 +247,7 @@ export default function MobileNavChrome({ onToggleSidebar }) {
                     openLoginPrompt();
                     return;
                   }
-                  setMobilePostComposerOpen(true);
+                  openPostComposer();
                 }}
               >
                 <MessageCircle size={20} className="text-blue-500" />
@@ -261,25 +257,25 @@ export default function MobileNavChrome({ onToggleSidebar }) {
                 </div>
               </button>
               <Link
-                href="/wheels/create"
-                className="flex items-center gap-3 px-5 py-3.5 text-sm font-semibold text-foreground hover:bg-muted active:bg-muted/70"
-                onClick={() => setCreateSheetOpen(false)}
-              >
-                <Disc3 size={20} className="text-primary" />
-                <div className="flex flex-col">
-                  <span>{"Wheel"}</span>
-                  <span className="text-[11px] font-normal text-muted-foreground">Spin wheel for random picks</span>
-                </div>
-              </Link>
-              <Link
                 href="/lists/create"
                 className="flex items-center gap-3 px-5 py-3.5 text-sm font-semibold text-foreground hover:bg-muted active:bg-muted/70"
                 onClick={() => setCreateSheetOpen(false)}
               >
                 <List size={20} className="text-violet-500" />
                 <div className="flex flex-col">
-                  <span>{"List"}</span>
-                  <span className="text-[11px] font-normal text-muted-foreground">Curate rankings, favorites & tier lists</span>
+                  <span>{"List / Tier List"}</span>
+                  <span className="text-[11px] font-normal text-muted-foreground">Curate rankings, tier lists & spin them</span>
+                </div>
+              </Link>
+              <Link
+                href="/wheels/create"
+                className="flex items-center gap-3 px-5 py-3 text-sm font-semibold text-muted-foreground hover:text-foreground hover:bg-muted active:bg-muted/70"
+                onClick={() => setCreateSheetOpen(false)}
+              >
+                <Disc3 size={19} className="text-primary" />
+                <div className="flex flex-col">
+                  <span>{"Wheel"}</span>
+                  <span className="text-[11px] font-normal text-muted-foreground">Standalone spin wheel for random picks</span>
                 </div>
               </Link>
             </div>
@@ -350,14 +346,6 @@ export default function MobileNavChrome({ onToggleSidebar }) {
           />
         </div>
       </nav>
-
-      {/* Mobile Post Composer Bottom Sheet / Modal */}
-      {mobilePostComposerOpen && (
-        <InlineQuickComposer
-          mode="modal"
-          onClose={() => setMobilePostComposerOpen(false)}
-        />
-      )}
     </>
   );
 }

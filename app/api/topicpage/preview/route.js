@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { connectMongoDB } from "@lib/mongodb";
 import TopicPage from "@models/topicpage";
 import { resolveTitle } from "@lib/topicPage";
+import { getActiveCommunitiesForSubject } from "@lib/communitySubjects";
 
 const PREVIEW_PROJECTION =
   "_id type relatedId slug title cover description wheels worthIt rating tags details";
@@ -72,6 +73,9 @@ export async function GET(req) {
     const worthItPct =
       totalVotes > 0 ? Math.round((yes / totalVotes) * 100) : null;
 
+    const activeCommunities = await getActiveCommunitiesForSubject(doc._id).catch(() => []);
+    const primaryCommunity = activeCommunities[0] || null;
+
     const entity = {
       _id: String(doc._id),
       type: doc.type,
@@ -84,6 +88,14 @@ export async function GET(req) {
       avgScore,
       ratingCount,
       worthItPct,
+      community: primaryCommunity
+        ? {
+            id: String(primaryCommunity._id),
+            name: primaryCommunity.name,
+            slug: primaryCommunity.slug,
+          }
+        : null,
+      extraCommunityCount: Math.max(0, activeCommunities.length - 1),
       tags: Array.isArray(doc.tags) ? doc.tags.slice(0, 6) : [],
       details: {
         releaseYear: doc.details?.releaseYear || null,

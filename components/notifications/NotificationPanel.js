@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Check, Heart, MessageSquare, Reply, UserPlus, Bell, Trash2, X } from "lucide-react";
+import { Check, Heart, MessageSquare, Reply, UserPlus, Repeat2, Trophy, Bell, Trash2, X } from "lucide-react";
 import { timeAgo } from "@utils/HelperFunctions";
 
 const ICONS = {
@@ -11,6 +11,8 @@ const ICONS = {
   COMMENT: <MessageSquare size={16} className="text-blue-500" />,
   REPLY: <Reply size={16} className="text-green-500" />,
   FOLLOW: <UserPlus size={16} className="text-purple-500" />,
+  QUOTE: <Repeat2 size={16} className="text-indigo-500" />,
+  REMIX: <Trophy size={16} className="text-amber-500" />,
   SYSTEM: <Bell size={16} className="text-amber-500" />,
 };
 

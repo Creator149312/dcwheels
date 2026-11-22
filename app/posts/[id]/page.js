@@ -33,7 +33,7 @@ const getPostAndAuthor = cache(async (id) => {
   const requestingUserId = sessionData?.userId?.toString?.() || sessionData?.userId;
 
   const POST_PAGE_PROJECTION =
-    "userId content hasTruncation authorName authorHandle authorImage title image imageVariants ogMeta quotedPost contentRef entities hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount tags sourceUrl expiresAt";
+    "userId content hasTruncation authorName authorHandle authorImage title image imageVariants ogMeta quotedPost contentRef entities hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount quoteCount shareCount tags sourceUrl expiresAt";
 
   const unrestrictedPost = await Post.findById(id)
     .setOptions({ includeExpired: true })
@@ -71,6 +71,21 @@ const getPostAndAuthor = cache(async (id) => {
       if (existingVote) {
         userVotedOptionId = String(existingVote.optionId);
       }
+    }
+  }
+
+  if (unrestrictedPost.quotedPost?.postId) {
+    const quotedLive = await Post.exists({
+      _id: unrestrictedPost.quotedPost.postId,
+      isDeleted: { $ne: true },
+      shadowBanned: { $ne: true },
+      isPublic: { $ne: false },
+    });
+    if (!quotedLive) {
+      unrestrictedPost.quotedPost = {
+        postId: String(unrestrictedPost.quotedPost.postId),
+        unavailable: true,
+      };
     }
   }
 

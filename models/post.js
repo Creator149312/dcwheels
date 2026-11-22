@@ -42,7 +42,6 @@ const postSchema = new Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
     communityId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -187,7 +186,6 @@ const postSchema = new Schema(
     tags: {
       type: [String],
       default: [],
-      index: true,
       set: (tags) => {
         const { normalizeTag } = require("@lib/slug");
         return Array.isArray(tags)
@@ -210,13 +208,13 @@ const postSchema = new Schema(
       default: 0,
       min: 0,
     },
+    quoteCount: { type: Number, default: 0, min: 0 },
     shareCount: { type: Number, default: 0, min: 0 },
     
     // Visibility
     isPublic: {
       type: Boolean,
       default: true,
-      index: true,
     },
 
     // Soft-delete: author deleted the post. Hidden everywhere but preserved
@@ -383,33 +381,39 @@ postSchema.pre("save", async function (next) {
   next();
 });
 
-postSchema.post("save", async function () {
-  try {
-    const { updateTagCounts } = await import("../lib/tagUpdateHelper.js");
+postSchema.post("save", function () {
+  const wasLive = this._oldState
+    ? this._oldState.isPublic &&
+      !this._oldState.isDeleted &&
+      !this._oldState.shadowBanned
+    : false;
+  const isLive = this.isPublic && !this.isDeleted && !this.shadowBanned;
 
-    const wasLive = this._oldState
-      ? this._oldState.isPublic &&
-        !this._oldState.isDeleted &&
-        !this._oldState.shadowBanned
-      : false;
-    const isLive =
-      this.isPublic && !this.isDeleted && !this.shadowBanned;
+  const currentTags = this.tags || [];
+  const oldTags = this._oldState?.tags || [];
 
-    if (!wasLive && isLive) {
-      await updateTagCounts(this.tags, 1, "askCount");
-    } else if (wasLive && !isLive) {
-      await updateTagCounts(this._oldState.tags, -1, "askCount");
-    } else if (wasLive && isLive) {
-      const oldTags = this._oldState.tags || [];
-      const added = this.tags.filter((t) => !oldTags.includes(t));
-      const removed = oldTags.filter((t) => !this.tags.includes(t));
-
-      if (added.length > 0) await updateTagCounts(added, 1, "askCount");
-      if (removed.length > 0) await updateTagCounts(removed, -1, "askCount");
-    }
-  } catch (err) {
-    console.error("Error in post post-save hook:", err);
+  if (!(!wasLive && isLive) && !(wasLive && !isLive) && !(wasLive && isLive)) {
+    return;
   }
+
+  import("../lib/tagUpdateHelper.js")
+    .then(({ updateTagCounts }) => {
+      if (!wasLive && isLive) {
+        return updateTagCounts(currentTags, 1, "askCount");
+      }
+      if (wasLive && !isLive) {
+        return updateTagCounts(oldTags, -1, "askCount");
+      }
+      const added = currentTags.filter((t) => !oldTags.includes(t));
+      const removed = oldTags.filter((t) => !currentTags.includes(t));
+      return Promise.all([
+        added.length > 0 ? updateTagCounts(added, 1, "askCount") : null,
+        removed.length > 0 ? updateTagCounts(removed, -1, "askCount") : null,
+      ]);
+    })
+    .catch((err) => {
+      console.error("Error in post post-save hook:", err);
+    });
 });
 
 postSchema.post("remove", async function () {

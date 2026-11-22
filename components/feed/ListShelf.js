@@ -12,13 +12,15 @@ import {
   Users,
   Layers,
   MessageCircle,
+  Repeat2,
+  Trophy,
   ArrowRight,
 } from "lucide-react";
 import { getListUrl } from "@utils/UrlHandler";
 import { timeAgo } from "@utils/HelperFunctions";
+import { formatTopicTagLabel } from "@lib/slug";
 import ReactionButton from "@components/ReactionButton";
 import SharePopup from "@components/SharePopup";
-import RemixButton from "@components/RemixButton";
 
 const MAX_FEED_CAROUSEL_ITEMS = 20;
 const PREVIEWABLE_ENTITY_TYPES = new Set(["anime", "movie", "game", "character"]);
@@ -119,6 +121,13 @@ function ListShelf({ list, currentCommunityId = null }) {
       list.community?.name &&
       String(list.community.id || list.communityId || "") !== String(currentCommunityId || "")
   );
+  const primaryHeaderTag = !showCommunityBadge
+    ? (list.tags || []).find((tag) => {
+        if (!tag) return false;
+        const clean = String(tag).trim();
+        return clean.length >= 2 && !/^\d+[-_]/.test(clean);
+      }) || null
+    : null;
 
   const handleRemixList = (e) => {
     e.preventDefault();
@@ -129,52 +138,25 @@ function ListShelf({ list, currentCommunityId = null }) {
       return;
     }
 
-    try {
-      const LS_DRAFT_KEY = "SpinpapaListDraft";
-      const ts = Date.now();
-      const draft = {
-        name: `${list.name || "List"} (Remix)`,
-        description: list.description || "",
-        format: list.format || "standard",
-        tierConfig: list.tierConfig,
-        isPublic: true,
-        items: items.map((it, idx) => ({
-          draftId: `remix-${ts}-${idx}`,
-          type: it.type || (it.entityId ? "entity" : "word"),
-          word: it.word || it.name,
-          wordData: it.wordData || it.image,
-          entityType: it.entityType,
-          entityId: it.entityId,
-          name: it.name || it.word,
-          slug: it.slug,
-          image: it.image || it.wordData,
-          tier: it.tier || null,
-        })),
-        forkedFrom: {
-          listId: String(list.id || list._id),
-          name: list.name,
-          username: authorName,
-        },
-        updatedAt: ts,
-      };
-      localStorage.setItem(LS_DRAFT_KEY, JSON.stringify(draft));
-      router.push("/lists/create");
-    } catch {
+    const targetId = String(list.id || list._id || "");
+    if (!targetId) {
       router.push(listUrl);
+      return;
     }
+    router.push(`/lists/create?remix=${encodeURIComponent(targetId)}`);
   };
 
   return (
     <article className="border-b border-border/40 bg-card/60 dark:bg-muted/20 sm:shadow-2xs py-4 sm:border sm:border-border/60 sm:rounded-2xl sm:px-5 sm:py-5 transition-all duration-200 hover:bg-card hover:shadow-xs dark:hover:bg-muted/30 sm:mb-0">
-      {/* Header: Unified with PostCard */}
+      {/* Header: Unified with PostCard & WheelFeedCard */}
       <div className="flex items-center justify-between gap-2 mb-2.5 px-4 sm:px-0">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <Link href={`/u/${encodeURIComponent(authorHandle.toLowerCase())}`}>
-            <div className="flex h-7 w-7 sm:h-8 sm:w-8 flex-shrink-0 items-center justify-center rounded-full border border-primary/10 bg-gradient-to-tr from-primary/10 to-primary/5 text-xs font-bold text-primary">
+            <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border border-primary/10 bg-gradient-to-tr from-primary/10 to-primary/5 text-xs font-bold text-primary">
               {authorName.charAt(0).toUpperCase()}
             </div>
           </Link>
-          <div className="flex items-center gap-1 text-sm min-w-0 leading-tight">
+          <div className="flex items-center gap-1 text-[15px] min-w-0 leading-tight">
             <Link
               href={`/u/${encodeURIComponent(authorHandle.toLowerCase())}`}
               className="truncate font-bold text-foreground hover:underline max-w-[140px] sm:max-w-[200px]"
@@ -189,15 +171,27 @@ function ListShelf({ list, currentCommunityId = null }) {
                   className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/15 transition truncate max-w-[140px] sm:max-w-[180px]"
                   title={`In ${list.community.name}`}
                 >
-                  <Users size={11} className="shrink-0" />
+                  <Users size={12} className="shrink-0" />
                   <span className="truncate">{list.community.name}</span>
                 </Link>
               </>
             )}
-            <span className="text-xs text-muted-foreground/40 px-0.5">•</span>
+            {primaryHeaderTag && (
+              <>
+                <ChevronRight size={14} className="text-muted-foreground/50 shrink-0 -mx-0.5" />
+                <Link
+                  href={`/tags/${encodeURIComponent(primaryHeaderTag)}`}
+                  className="font-bold text-foreground/85 hover:text-primary hover:underline transition truncate max-w-[155px] sm:max-w-[220px]"
+                  title={formatTopicTagLabel(primaryHeaderTag)}
+                >
+                  {formatTopicTagLabel(primaryHeaderTag)}
+                </Link>
+              </>
+            )}
+            <span className="text-[13px] text-muted-foreground/40 px-0.5">•</span>
             <Link
               href={listUrl}
-              className="whitespace-nowrap text-xs font-semibold text-muted-foreground/60 hover:text-foreground hover:underline"
+              className="whitespace-nowrap text-[13px] font-medium text-muted-foreground/70 hover:text-foreground hover:underline"
             >
               {timeAgo(list.createdAt)}
             </Link>
@@ -217,7 +211,7 @@ function ListShelf({ list, currentCommunityId = null }) {
       {/* List Title & Description */}
       <div className="mb-3 px-4 sm:px-0">
         <Link href={listUrl} className="inline-flex items-center gap-2 flex-wrap group/title">
-          <h3 className="text-base sm:text-lg font-extrabold leading-snug text-foreground group-hover/title:text-primary line-clamp-2">
+          <h3 className="text-[15px] sm:text-base font-bold leading-snug text-foreground group-hover/title:text-primary line-clamp-2">
             {list.name || list.title || "Untitled List"}
           </h3>
           {list.format === "tiered" && (
@@ -232,7 +226,7 @@ function ListShelf({ list, currentCommunityId = null }) {
           )}
         </Link>
         {list.description && (
-          <p className="mt-1 text-sm text-muted-foreground line-clamp-2 leading-relaxed">
+          <p className="mt-1 text-[14px] text-muted-foreground line-clamp-2 leading-[1.45]">
             {list.description}
           </p>
         )}
@@ -293,9 +287,9 @@ function ListShelf({ list, currentCommunityId = null }) {
         </div>
       </div>
 
-      {/* Footer: Like, Comment, Share + Remix */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 px-4 sm:px-0">
-        <div className="flex items-center gap-2">
+      {/* Footer: Unified Flat Action Bar + Contextual "Rank this" */}
+      <div className="flex items-center justify-between gap-2 pt-2.5 mt-1 px-4 sm:px-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 -ml-2.5">
           <ReactionButton
             entityType="list"
             entityId={list.id || list._id}
@@ -304,35 +298,51 @@ function ListShelf({ list, currentCommunityId = null }) {
             reactedByCurrentUser={false}
             isLoggedIn={!!session}
             openLoginPrompt={openLoginPrompt}
+            variant="flat"
           />
 
           <Link
             href={listUrl}
             aria-label={list.commentCount > 0 ? `${list.commentCount} comments` : "Comment"}
-            className="flex min-h-[34px] sm:min-h-[36px] md:h-9 items-center gap-1.5 rounded-full border border-border bg-muted/60 hover:bg-muted px-2.5 sm:px-3 py-1.5 text-sm font-medium leading-none text-foreground shadow-xs transition"
+            title="Comment"
+            className="relative inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-2.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/60 text-sm font-medium transition leading-none active:scale-95 touch-manipulation"
           >
-            <MessageCircle size={15} />
+            <MessageCircle size={20} strokeWidth={1.8} />
             {list.commentCount > 0 && (
-              <span className="text-xs sm:text-sm font-semibold tabular-nums">
+              <span className="text-[13px] font-semibold tabular-nums">
                 {list.commentCount}
               </span>
             )}
           </Link>
 
+          <button
+            type="button"
+            onClick={handleRemixList}
+            aria-label="Remix list"
+            title="Remix and customize your own list"
+            className="relative inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-2.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/60 text-sm font-medium transition leading-none active:scale-95 touch-manipulation cursor-pointer"
+          >
+            <Repeat2 size={21} strokeWidth={1.8} />
+          </button>
+
           <SharePopup
-            variant="buttoned"
+            variant="flat"
             url={listUrl}
             activityType="list"
             activityId={list.id || list._id}
+            initialShareCount={list.shareCount || 0}
           />
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <RemixButton
-            onClick={handleRemixList}
-            title="Remix and customize your own list"
-          />
-        </div>
+        <Link
+          href={`${listUrl}?view=tiered&mode=remix`}
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 hover:bg-primary/15 text-primary border border-primary/20 text-xs font-bold transition-colors active:scale-95 shrink-0"
+          title="Rank this list in your own order"
+        >
+          <Trophy size={13} />
+          <span>Rank this</span>
+        </Link>
       </div>
 
       {previewEntity && (

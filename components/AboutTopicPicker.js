@@ -16,6 +16,8 @@ import {
   Users,
   Sparkles,
 } from "lucide-react";
+import { inferCommunitySuggestionFromTextAndTags } from "@lib/communityUtils.mjs";
+import { validateCustomTopicTag, formatTopicTagLabel } from "@lib/slug";
 
 const TYPE_ICONS = {
   anime: Tv,
@@ -38,6 +40,29 @@ const TYPE_LABELS = {
 // Lightweight module-level cache for active communities list
 let cachedCommunitiesPromise = null;
 let cachedCommunitiesList = null;
+
+// Short-lived client cache for autocomplete queries (60s TTL, max 100 entries)
+const AUTOCOMPLETE_CACHE = new Map();
+const AUTOCOMPLETE_TTL_MS = 60_000;
+const AUTOCOMPLETE_MAX_ENTRIES = 100;
+
+function getCachedAutocomplete(key) {
+  const hit = AUTOCOMPLETE_CACHE.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    AUTOCOMPLETE_CACHE.delete(key);
+    return null;
+  }
+  return hit.data;
+}
+
+function setCachedAutocomplete(key, data) {
+  if (AUTOCOMPLETE_CACHE.size >= AUTOCOMPLETE_MAX_ENTRIES) {
+    const oldestKey = AUTOCOMPLETE_CACHE.keys().next().value;
+    if (oldestKey !== undefined) AUTOCOMPLETE_CACHE.delete(oldestKey);
+  }
+  AUTOCOMPLETE_CACHE.set(key, { data, expiresAt: Date.now() + AUTOCOMPLETE_TTL_MS });
+}
 
 export function fetchActiveCommunitiesCached() {
   if (cachedCommunitiesList) return Promise.resolve(cachedCommunitiesList);
@@ -82,15 +107,20 @@ export async function resolveCommunityByParam(param) {
 export default function AboutTopicPicker({
   entities = [],
   onEntitiesChange,
-  communityId = null,
+  communityId = undefined,
   onCommunityChange,
   tags = [],
   onTagsChange,
   suggestedTags = [],
+  suggestionText = "",
+  suggestionTags = [],
   onAddTagFallback,
   locked = false,
-  maxEntities = 2,
+  maxEntities = 1,
+  maxTotal = 1,
   compact = false,
+  threadsInline = false,
+  inlineDropdown = false,
   disabled = false,
   label = "What is this about?",
   placeholder = "Search an anime, movie, game, character, or community...",
@@ -144,6 +174,78 @@ export default function AboutTopicPicker({
     ? allCommunities.find((c) => String(c.id) === String(communityId)) || null
     : null;
 
+  const subjectCommunityIds = useMemo(
+    () => [
+      ...new Set(
+        selectedEntities
+          .map((entity) => entity?.communityId)
+          .filter(Boolean)
+          .map(String)
+      ),
+    ],
+    [selectedEntities]
+  );
+
+  const effectiveSuggestionTags = useMemo(
+    () => (Array.isArray(suggestionTags) && suggestionTags.length > 0 ? suggestionTags : selectedTags),
+    [suggestionTags, selectedTags]
+  );
+
+  // Live debounced auto-suggestion from #tags and plain text when untouched
+  useEffect(() => {
+    if (!onCommunityChange || disabled || !allCommunities.length) return;
+    if (subjectCommunityIds.length > 0) return;
+    if (communityId !== undefined && !autoLinkedCommunity) return;
+
+    const timer = setTimeout(() => {
+      const matched = inferCommunitySuggestionFromTextAndTags({
+        tags: effectiveSuggestionTags,
+        text: suggestionText,
+        communities: allCommunities,
+      });
+
+      if (matched?.id) {
+        if (String(communityId || "") !== String(matched.id) || !autoLinkedCommunity) {
+          onCommunityChange(matched.id, matched);
+          setAutoLinkedCommunity(true);
+        }
+      } else if (autoLinkedCommunity) {
+        onCommunityChange(undefined, null);
+        setAutoLinkedCommunity(false);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [
+    allCommunities,
+    autoLinkedCommunity,
+    communityId,
+    disabled,
+    effectiveSuggestionTags,
+    onCommunityChange,
+    subjectCommunityIds.length,
+    suggestionText,
+  ]);
+
+  const isSingleSlot = maxTotal === 1;
+  const manualCommunityCount = communityId && !autoLinkedCommunity ? 1 : 0;
+  const totalManualCount = selectedEntities.length + manualCommunityCount;
+  const canReplaceSingleSlot = isSingleSlot && !locked;
+  const canAddMoreEntities =
+    Boolean(onEntitiesChange) &&
+    (canReplaceSingleSlot ||
+      (selectedEntities.length < maxEntities && totalManualCount < maxTotal));
+  const canPickCommunity =
+    Boolean(onCommunityChange) &&
+    (canReplaceSingleSlot || (!communityId && totalManualCount < maxTotal));
+  const canOpenPicker =
+    canAddMoreEntities || canPickCommunity || Boolean(onTagsChange);
+  const hasAnySelection =
+    selectedEntities.length > 0 || Boolean(communityId) || selectedTags.length > 0;
+  const showResults =
+    (canAddMoreEntities && topicSuggestions.length > 0) ||
+    (canPickCommunity && communitySuggestions.length > 0);
+
   const searchUnified = useCallback(
     (text) => {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
@@ -153,6 +255,36 @@ export default function AboutTopicPicker({
       if (q.length < 2) {
         setTopicSuggestions([]);
         setCommunitySuggestions([]);
+        setIsLoading(false);
+        return;
+      }
+
+      const cacheKey = q.toLowerCase();
+      const applyData = (data) => {
+        const availableTopics = canAddMoreEntities
+          ? (data.topics || []).filter(
+              (t) =>
+                !selectedEntities.some(
+                  (s) =>
+                    String(s.externalId) === String(t.id) ||
+                    (s.slug && t.slug && s.slug === t.slug)
+                )
+            )
+          : [];
+        const availableCommunities = canPickCommunity
+          ? (data.communities || []).filter(
+              (c) => String(c.id) !== String(communityId || "")
+            )
+          : [];
+
+        setTopicSuggestions(availableTopics);
+        setCommunitySuggestions(availableCommunities);
+        setIsOpen(true);
+      };
+
+      const cached = getCachedAutocomplete(cacheKey);
+      if (cached) {
+        applyData(cached);
         setIsLoading(false);
         return;
       }
@@ -169,22 +301,8 @@ export default function AboutTopicPicker({
           );
           if (!res.ok) throw new Error("Search failed");
           const data = await res.json();
-
-          const availableTopics = (data.topics || []).filter(
-            (t) =>
-              !selectedEntities.some(
-                (s) =>
-                  String(s.externalId) === String(t.id) ||
-                  (s.slug && t.slug && s.slug === t.slug)
-              )
-          );
-          const availableCommunities = (data.communities || []).filter(
-            (c) => String(c.id) !== String(communityId || "")
-          );
-
-          setTopicSuggestions(availableTopics);
-          setCommunitySuggestions(availableCommunities);
-          setIsOpen(true);
+          setCachedAutocomplete(cacheKey, data);
+          applyData(data);
         } catch (err) {
           if (err.name !== "AbortError") {
             setTopicSuggestions([]);
@@ -195,7 +313,7 @@ export default function AboutTopicPicker({
         }
       }, 200);
     },
-    [selectedEntities, communityId]
+    [selectedEntities, communityId, canAddMoreEntities, canPickCommunity]
   );
 
   const handleInputChange = (e) => {
@@ -208,7 +326,8 @@ export default function AboutTopicPicker({
   };
 
   const handleSelectTopic = (topic) => {
-    if (onEntitiesChange && selectedEntities.length < maxEntities) {
+    let nextEntities = selectedEntities;
+    if (onEntitiesChange && canAddMoreEntities) {
       const newEntity = {
         type: topic.type,
         externalId: String(topic.id),
@@ -218,13 +337,34 @@ export default function AboutTopicPicker({
         communityId: topic.community?.id || null,
         segmentCount: 0,
       };
-      onEntitiesChange([...selectedEntities, newEntity]);
+      nextEntities = isSingleSlot ? [newEntity] : [...selectedEntities, newEntity];
+      onEntitiesChange(nextEntities);
+      if (isSingleSlot && onTagsChange && selectedTags.length > 0) {
+        onTagsChange([]);
+      }
     }
 
-    // Refresh inferred context as subjects change, but never override a manual choice.
-    if ((!communityId || autoLinkedCommunity) && onCommunityChange) {
-      onCommunityChange(topic.community?.id || null, topic.community || null);
-      setAutoLinkedCommunity(Boolean(topic.community?.id));
+    // Refresh inferred context as subjects change, but never override a manual choice or opt-out (null) unless replacing in single-slot mode.
+    if ((isSingleSlot || communityId === undefined || autoLinkedCommunity) && onCommunityChange) {
+      const distinctIds = [
+        ...new Set(
+          nextEntities
+            .map((entity) => entity?.communityId)
+            .filter(Boolean)
+            .map(String)
+        ),
+      ];
+      if (distinctIds.length === 1) {
+        const matchedComm =
+          topic.community?.id && String(topic.community.id) === distinctIds[0]
+            ? topic.community
+            : allCommunities.find((c) => String(c.id) === distinctIds[0]) || null;
+        onCommunityChange(distinctIds[0], matchedComm);
+        setAutoLinkedCommunity(true);
+      } else {
+        onCommunityChange(undefined, null);
+        setAutoLinkedCommunity(false);
+      }
     }
 
     setQuery("");
@@ -235,7 +375,13 @@ export default function AboutTopicPicker({
   };
 
   const handleSelectCommunity = (community) => {
-    if (onCommunityChange) {
+    if (onCommunityChange && canPickCommunity) {
+      if (isSingleSlot && onEntitiesChange && selectedEntities.length > 0) {
+        onEntitiesChange([]);
+      }
+      if (isSingleSlot && onTagsChange && selectedTags.length > 0) {
+        onTagsChange([]);
+      }
       onCommunityChange(community.id, community);
       setAutoLinkedCommunity(false);
     }
@@ -250,10 +396,23 @@ export default function AboutTopicPicker({
     if (locked && index === 0) return;
     const updated = selectedEntities.filter((_, i) => i !== index);
     onEntitiesChange?.(updated);
-    if (autoLinkedCommunity && selectedEntities[index]?.communityId === String(communityId)) {
-      const remainingCommunity = updated.find((entity) => entity.communityId)?.communityId || null;
-      onCommunityChange?.(remainingCommunity, null);
-      setAutoLinkedCommunity(Boolean(remainingCommunity));
+    if (autoLinkedCommunity && onCommunityChange) {
+      const distinctIds = [
+        ...new Set(
+          updated
+            .map((entity) => entity?.communityId)
+            .filter(Boolean)
+            .map(String)
+        ),
+      ];
+      if (distinctIds.length === 1) {
+        const matchedComm = allCommunities.find((c) => String(c.id) === distinctIds[0]) || null;
+        onCommunityChange(distinctIds[0], matchedComm);
+        setAutoLinkedCommunity(true);
+      } else {
+        onCommunityChange(undefined, null);
+        setAutoLinkedCommunity(false);
+      }
     }
   };
 
@@ -262,15 +421,29 @@ export default function AboutTopicPicker({
     setAutoLinkedCommunity(false);
   };
 
+  const customTagCheck = useMemo(
+    () => (query.trim().length >= 2 ? validateCustomTopicTag(query) : null),
+    [query]
+  );
+
   const handleCreateTagFallback = () => {
-    const rawTag = query.trim().replace(/^#/, "").toLowerCase();
-    if (!rawTag) return;
+    const result = validateCustomTopicTag(query);
+    if (!result.valid) return;
     if (onTagsChange) {
-      if (!selectedTags.includes(rawTag)) {
-        onTagsChange([...selectedTags, rawTag]);
+      if (isSingleSlot) {
+        if (onEntitiesChange && selectedEntities.length > 0 && !locked) {
+          onEntitiesChange([]);
+        }
+        if (onCommunityChange && communityId) {
+          onCommunityChange(null, null);
+          setAutoLinkedCommunity(false);
+        }
+        onTagsChange([result.slug]);
+      } else if (!selectedTags.includes(result.slug)) {
+        onTagsChange([...selectedTags, result.slug]);
       }
     } else {
-      onAddTagFallback?.(rawTag);
+      onAddTagFallback?.(result.slug);
     }
     setQuery("");
     setIsOpen(false);
@@ -281,12 +454,6 @@ export default function AboutTopicPicker({
     if (!onTagsChange) return;
     onTagsChange(selectedTags.filter((t) => t !== tagToRemove));
   };
-
-  const canAddMoreEntities = Boolean(onEntitiesChange) && selectedEntities.length < maxEntities;
-  const hasAnySelection =
-    selectedEntities.length > 0 || Boolean(communityId) || selectedTags.length > 0;
-  const showResults =
-    topicSuggestions.length > 0 || communitySuggestions.length > 0;
 
   return (
     <div ref={containerRef} className="relative w-full">
@@ -299,19 +466,53 @@ export default function AboutTopicPicker({
         </label>
       )}
 
-      {/* Selected Chips Row */}
-      {hasAnySelection && (
-        <div className="flex flex-wrap items-center gap-1.5 mb-2">
+      {/* Selected Chips Row (and inline trigger when threadsInline is enabled) */}
+      {(hasAnySelection || (threadsInline && compact && !isSearching && !disabled && canOpenPicker)) && (
+        <div
+          className={`flex flex-wrap items-center gap-1.5 ${
+            threadsInline ? (isSearching ? "mb-2" : "") : "mb-2"
+          }`}
+        >
+          {/* Consistent Threads-style separator before selected chip(s) */}
+          {threadsInline && hasAnySelection && (
+            <span className="text-xs text-muted-foreground/60 select-none" aria-hidden="true">
+              ›
+            </span>
+          )}
+
           {/* Selected Community Chip */}
           {communityId && (
-            <div className="inline-flex items-center gap-1.5 pl-2 pr-2 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/25 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
-              <Users className="w-3.5 h-3.5 shrink-0" />
+            <div
+              onClick={
+                threadsInline && compact && !disabled && canOpenPicker
+                  ? () => {
+                      setIsSearching(true);
+                      setTimeout(() => inputRef.current?.focus(), 40);
+                    }
+                  : undefined
+              }
+              title={
+                threadsInline && compact && !disabled && canOpenPicker
+                  ? "Click to change topic or community"
+                  : undefined
+              }
+              className={`inline-flex items-center gap-1.5 pl-2 pr-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/25 text-xs font-semibold text-indigo-700 dark:text-indigo-300 ${
+                threadsInline && compact && !disabled && canOpenPicker
+                  ? "cursor-pointer hover:bg-indigo-500/15 transition-colors"
+                  : ""
+              }`}
+            >
+              <Users className="w-3 h-3 shrink-0" />
               <span className="truncate max-w-[200px]">
                 {activeCommunity ? activeCommunity.name : "Community"}
               </span>
               {autoLinkedCommunity && (
                 <span
-                  title="Auto-matched from selected subject"
+                  title={
+                    subjectCommunityIds.length > 0
+                      ? "Auto-matched from selected subject"
+                      : "Auto-matched from your content — click × to remove"
+                  }
                   className="inline-flex items-center gap-0.5 text-[10px] font-bold uppercase tracking-wide text-indigo-600/80 dark:text-indigo-300/80"
                 >
                   <Sparkles className="w-2.5 h-2.5" />
@@ -321,7 +522,10 @@ export default function AboutTopicPicker({
               {!disabled && onCommunityChange && (
                 <button
                   type="button"
-                  onClick={handleClearCommunity}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleClearCommunity();
+                  }}
                   className="text-indigo-600/70 dark:text-indigo-300/70 hover:text-destructive transition-colors ml-0.5 p-0.5 rounded-full hover:bg-indigo-500/15"
                   aria-label="Remove community"
                 >
@@ -335,18 +539,31 @@ export default function AboutTopicPicker({
           {selectedEntities.map((entity, idx) => {
             const Icon = TYPE_ICONS[entity.type] || Hash;
             const isEntityLocked = locked && idx === 0;
+            const canClickToSwap =
+              threadsInline && compact && !disabled && canOpenPicker && !isEntityLocked;
 
             return (
               <div
                 key={`${entity.type}-${entity.externalId || entity.slug || idx}`}
-                className="inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-full bg-primary/10 border border-primary/25 text-xs font-semibold text-primary max-w-[240px]"
+                onClick={
+                  canClickToSwap
+                    ? () => {
+                        setIsSearching(true);
+                        setTimeout(() => inputRef.current?.focus(), 40);
+                      }
+                    : undefined
+                }
+                title={canClickToSwap ? "Click to change topic or community" : undefined}
+                className={`inline-flex items-center gap-1.5 pl-1.5 pr-2 py-0.5 rounded-full bg-primary/10 border border-primary/25 text-xs font-semibold text-primary max-w-[240px] ${
+                  canClickToSwap ? "cursor-pointer hover:bg-primary/15 transition-colors" : ""
+                }`}
               >
                 {entity.image ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={entity.image}
                     alt={entity.title}
-                    className="w-4 h-4 rounded-full object-cover shrink-0"
+                    className="w-3.5 h-3.5 rounded-full object-cover shrink-0"
                   />
                 ) : (
                   <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -363,7 +580,10 @@ export default function AboutTopicPicker({
                   onEntitiesChange && (
                     <button
                       type="button"
-                      onClick={() => handleRemoveEntity(idx)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveEntity(idx);
+                      }}
                       className="text-primary/70 hover:text-destructive transition-colors p-0.5 rounded-full hover:bg-primary/20"
                       aria-label={`Remove ${entity.title}`}
                     >
@@ -376,30 +596,67 @@ export default function AboutTopicPicker({
           })}
 
           {/* Selected Tag Chips */}
-          {selectedTags.map((tag) => (
-            <div
-              key={`tag-${tag}`}
-              className="inline-flex items-center gap-1 pl-2 pr-1.5 py-1 rounded-full bg-muted border border-border text-xs font-medium text-muted-foreground max-w-[180px]"
-            >
-              <Hash className="w-3 h-3 shrink-0" />
-              <span className="truncate">{tag}</span>
-              {!disabled && onTagsChange && (
-                <button
-                  type="button"
-                  onClick={() => handleRemoveTag(tag)}
-                  className="text-muted-foreground/70 hover:text-destructive transition-colors p-0.5 rounded-full hover:bg-muted-foreground/15"
-                  aria-label={`Remove #${tag}`}
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          ))}
+          {selectedTags.map((tag) => {
+            const canClickTagToSwap = threadsInline && compact && !disabled && canOpenPicker;
+            return (
+              <div
+                key={`tag-${tag}`}
+                onClick={
+                  canClickTagToSwap
+                    ? () => {
+                        setIsSearching(true);
+                        setTimeout(() => inputRef.current?.focus(), 40);
+                      }
+                    : undefined
+                }
+                title={canClickTagToSwap ? "Click to change topic or community" : undefined}
+                className={`inline-flex items-center gap-1 pl-2 pr-1.5 py-0.5 rounded-full bg-muted border border-border text-xs font-semibold text-foreground/90 max-w-[200px] ${
+                  canClickTagToSwap ? "cursor-pointer hover:bg-muted/80 transition-colors" : ""
+                }`}
+              >
+                {!threadsInline && <Hash className="w-3 h-3 shrink-0 text-muted-foreground" />}
+                <span className="truncate">{formatTopicTagLabel(tag)}</span>
+                {!disabled && onTagsChange && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRemoveTag(tag);
+                    }}
+                    className="text-muted-foreground/70 hover:text-destructive transition-colors p-0.5 rounded-full hover:bg-muted-foreground/15"
+                    aria-label={`Remove ${tag}`}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+
+          {/* Inline Trigger inside the same row when threadsInline is enabled */}
+          {threadsInline &&
+            compact &&
+            !isSearching &&
+            !disabled &&
+            canOpenPicker &&
+            (!hasAnySelection || !isSingleSlot) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSearching(true);
+                  setTimeout(() => inputRef.current?.focus(), 40);
+                }}
+                className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground/80 hover:text-foreground transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span className="text-muted-foreground/60">›</span>
+                <span>{hasAnySelection ? "Add topic" : "Add a topic"}</span>
+              </button>
+            )}
         </div>
       )}
 
-      {/* Compact Trigger Pill */}
-      {compact && !isSearching && !disabled && (
+      {/* Compact Trigger Pill (standard mode) */}
+      {!threadsInline && compact && !isSearching && !disabled && canOpenPicker && (
         <button
           type="button"
           onClick={() => {
@@ -409,12 +666,18 @@ export default function AboutTopicPicker({
           className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-border/80 bg-muted/40 hover:bg-muted text-xs font-medium text-muted-foreground hover:text-foreground transition-all cursor-pointer shadow-2xs"
         >
           <Plus className="w-3 h-3 text-primary" />
-          <span>{hasAnySelection ? "Add topic or community" : "What is this about?"}</span>
+          <span>
+            {hasAnySelection
+              ? isSingleSlot
+                ? "Change topic"
+                : "Add topic or community"
+              : "What is this about?"}
+          </span>
         </button>
       )}
 
       {/* Unified Search Input */}
-      {(!compact || isSearching) && (canAddMoreEntities || !communityId || Boolean(onTagsChange) || Boolean(onAddTagFallback)) && (
+      {(!compact || isSearching) && canOpenPicker && (
         <div className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm focus-within:ring-2 focus-within:ring-primary/40 transition-all">
           <Search className="w-4 h-4 text-muted-foreground shrink-0" />
           <input
@@ -424,11 +687,15 @@ export default function AboutTopicPicker({
             disabled={disabled}
             onChange={handleInputChange}
             onFocus={() => {
-              if (query.trim().length >= 2 || allCommunities.length > 0) {
+              if (query.trim().length >= 2 || (canPickCommunity && allCommunities.length > 0)) {
                 setIsOpen(true);
               }
             }}
-            placeholder={placeholder}
+            placeholder={
+              canAddMoreEntities || canPickCommunity
+                ? placeholder
+                : "Add a #tag..."
+            }
             className="w-full bg-transparent text-xs sm:text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-hidden"
           />
           {isLoading && (
@@ -452,11 +719,17 @@ export default function AboutTopicPicker({
       )}
 
       {/* Unified Dropdown */}
-      {isOpen && (
-        <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-popover text-popover-foreground border border-border rounded-xl shadow-lg overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150">
+      {isOpen && canOpenPicker && (
+        <div
+          className={
+            inlineDropdown
+              ? "mt-1.5 bg-popover text-popover-foreground border border-border rounded-xl shadow-sm overflow-hidden animate-in fade-in duration-150"
+              : "absolute left-0 right-0 top-full mt-1.5 z-50 bg-popover text-popover-foreground border border-border rounded-xl shadow-lg overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150"
+          }
+        >
           <div className="max-h-72 overflow-y-auto p-1.5 space-y-2">
             {/* Quick Community suggestions when input is empty or < 2 chars */}
-            {query.trim().length < 2 && allCommunities.length > 0 && !communityId && (
+            {query.trim().length < 2 && allCommunities.length > 0 && canPickCommunity && (
               <div>
                 <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                   Communities
@@ -478,7 +751,7 @@ export default function AboutTopicPicker({
             )}
 
             {/* Matched Communities */}
-            {communitySuggestions.length > 0 && (
+            {canPickCommunity && communitySuggestions.length > 0 && (
               <div>
                 <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                   Communities
@@ -560,21 +833,27 @@ export default function AboutTopicPicker({
               </div>
             )}
 
-            {/* No results + #tag fallback */}
+            {/* No results + safe custom topic fallback */}
             {query.trim().length >= 2 && !isLoading && !showResults && (
               <div className="p-3 text-center">
                 <p className="text-xs text-muted-foreground">
                   No subject or community found for &ldquo;{query}&rdquo;.
                 </p>
-                {(onTagsChange || onAddTagFallback) && (
-                  <button
-                    type="button"
-                    onClick={handleCreateTagFallback}
-                    className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 text-xs font-bold transition-colors"
-                  >
-                    <Hash className="w-3.5 h-3.5" />
-                    <span>Tag as #{query.trim().replace(/^#/, "")} instead</span>
-                  </button>
+                {(onTagsChange || onAddTagFallback) && customTagCheck && (
+                  customTagCheck.valid ? (
+                    <button
+                      type="button"
+                      onClick={handleCreateTagFallback}
+                      className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 text-xs font-bold transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Use &ldquo;{customTagCheck.label}&rdquo; as topic</span>
+                    </button>
+                  ) : (
+                    <p className="mt-1.5 text-[11px] font-medium text-destructive/90">
+                      {customTagCheck.error}
+                    </p>
+                  )
                 )}
               </div>
             )}

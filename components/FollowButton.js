@@ -72,6 +72,13 @@ export default function FollowButton({
         setIsFollowing(nextState);
         setCount(followerCount);
         onToggle?.(nextState, followerCount);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("spinpapa:followChanged", {
+              detail: { entityType, entityId, isFollowing: nextState },
+            })
+          );
+        }
       } else {
         toast.error(error || "Unable to update follow status");
       }

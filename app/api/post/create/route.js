@@ -4,11 +4,21 @@ import { revalidateTag } from "next/cache";
 import { connectMongoDB } from "@lib/mongodb";
 import Post from "@models/post";
 import TopicPage from "@models/topicpage";
+import UnifiedList from "@models/unifiedlist";
+import { createNotification } from "@/lib/notificationService";
 import { sessionUser } from "@utils/SessionData";
 import { shadowBanUser } from "@lib/shadowBan";
 import { validateContentSafety } from "@lib/contentSafety";
-import { normalizeTag } from "@lib/slug";
+import { normalizeTag, validateCustomTopicTag } from "@lib/slug";
 import { inferActivityCommunityId, resolveActivityCommunityId } from "@lib/activityCommunity";
+import { checkRateLimit, getIpFromRequest, rateLimitResponse } from "@lib/rateLimit";
+import {
+  isValidImageUrl,
+  validatePollOptions,
+  normalizeImageVariants,
+  normalizePostEntities,
+} from "@lib/postValidation";
+
 // Posts per minute that triggers a shadow-ban (rate limit)
 const RATE_LIMIT_PER_MINUTE = 10;
 
@@ -18,6 +28,12 @@ const RATE_LIMIT_PER_MINUTE = 10;
  */
 export async function POST(req) {
   try {
+    const ip = getIpFromRequest(req);
+    const rateCheck = await checkRateLimit(ip, "/api/post/create");
+    if (rateCheck.limited) {
+      return rateLimitResponse(rateCheck.retryAfter);
+    }
+
     await connectMongoDB();
     const sessionData = await sessionUser("_id shadowBanned name username");
     if (!sessionData) {
@@ -82,6 +98,13 @@ export async function POST(req) {
       );
     }
 
+    if (image && !isValidImageUrl(image)) {
+      return NextResponse.json(
+        { message: "Post image must be a valid URL" },
+        { status: 400 }
+      );
+    }
+
     // ── 2. Anti-spam checks ────────────────────────────────────────────────────
 
     // Rate-limit: >10 posts in the last 60 seconds
@@ -102,48 +125,14 @@ export async function POST(req) {
 
     // ── 3. Poll Restrictions ──────────────────────────────────────────────────
     if (hasPoll) {
-      if (!Array.isArray(pollOptions) || pollOptions.length < 2 || pollOptions.length > 6) {
-        return NextResponse.json(
-          { message: "Poll must have 2-6 options" },
-          { status: 400 }
-        );
-      }
-
-      for (const opt of pollOptions) {
-        const text = (typeof opt === "string" ? opt : opt.text || "").trim();
-        if (!text) {
-          return NextResponse.json({ message: "Poll options cannot be empty" }, { status: 400 });
-        }
-        if (text.length > 65) {
-          return NextResponse.json(
-            { message: "Poll options must be 65 characters or less" },
-            { status: 400 }
-          );
-        }
-        const image = typeof opt === "string" ? null : opt.image || null;
-        if (image && typeof image !== "string") {
-          return NextResponse.json(
-            { message: "Poll option image must be a valid URL" },
-            { status: 400 }
-          );
-        }
+      const pollError = validatePollOptions(pollOptions);
+      if (pollError) {
+        return NextResponse.json({ message: pollError }, { status: 400 });
       }
     }
 
     // ── Entity & Topic Anchor Normalization ─────────────────────────────────
-    let finalEntities = Array.isArray(entities)
-      ? entities
-          .filter((e) => e && (e.externalId || e.slug || e.title))
-          .slice(0, 3)
-          .map((e) => ({
-            type: e.type || "",
-            externalId: e.externalId ? String(e.externalId) : "",
-            slug: e.slug || "",
-            title: e.title || "",
-            image: e.image || null,
-            segmentCount: Number(e.segmentCount) || 0,
-          }))
-      : [];
+    let finalEntities = normalizePostEntities(entities);
 
     let finalContentRef = contentRef;
     if (!finalContentRef && finalEntities.length > 0) {
@@ -153,9 +142,17 @@ export async function POST(req) {
     }
 
     const normalizedTags = Array.isArray(tags)
-      ? tags
-          .map((t) => (typeof t === "string" ? normalizeTag(t) : t))
-          .filter(Boolean)
+      ? Array.from(
+          new Set(
+            tags
+              .map((t) => {
+                if (typeof t !== "string") return "";
+                const res = validateCustomTopicTag(t);
+                return res.valid ? res.slug : "";
+              })
+              .filter(Boolean)
+          )
+        ).slice(0, 5)
       : [];
 
     // If post is created within a parent TopicPage (contentRef is provided),
@@ -250,13 +247,25 @@ export async function POST(req) {
       }
     }
 
+    const inferenceText = [
+      masterText,
+      ...(hasPoll
+        ? pollOptions.map((opt) => (typeof opt === "string" ? opt : opt?.text || ""))
+        : []),
+    ]
+      .filter(Boolean)
+      .join(" ");
+
     const resolvedCommunityId = communityId === undefined && !communityResult.communityId
       ? await inferActivityCommunityId([...finalEntities, finalContentRef].filter(Boolean), {
           tags: normalizedTags,
+          text: inferenceText,
+          docType: "post",
         })
       : communityResult.communityId;
 
     let quotedPost = null;
+    let quotedParentUserId = null;
     if (quotedPostId && mongoose.Types.ObjectId.isValid(quotedPostId)) {
       const parentPost = await Post.findOne({
         _id: quotedPostId,
@@ -264,10 +273,11 @@ export async function POST(req) {
         shadowBanned: false,
         isPublic: true,
       })
-        .select("_id slug authorName authorHandle content image imageVariants hasPoll createdAt")
+        .select("_id userId slug authorName authorHandle content image imageVariants hasPoll createdAt")
         .lean();
 
       if (parentPost) {
+        quotedParentUserId = parentPost.userId || null;
         quotedPost = {
           postId: parentPost._id,
           slug: parentPost.slug || null,
@@ -288,13 +298,7 @@ export async function POST(req) {
       authorHandle: user.username || null,
       content: masterText,
       image: image || null,
-      imageVariants: imageVariants
-        ? {
-            sm: imageVariants.sm || imageVariants.sm || null,
-            md: imageVariants.md || image || null,
-            lg: imageVariants.lg || image || null,
-          }
-        : null,
+      imageVariants: normalizeImageVariants(imageVariants, image),
       contentRef: finalContentRef || null,
       entities: finalEntities,
       ...(resolvedCommunityId ? { communityId: resolvedCommunityId } : {}),
@@ -321,10 +325,77 @@ export async function POST(req) {
 
     await post.save();
 
+    // Atomically track quote count & dispatch core-loop notifications when live
+    if (!shouldShadowBan && isPublic) {
+      const actorName = user.name || user.username || "Someone";
+      const postUrl = `/posts/${post._id}`;
+      const sideEffects = [];
+
+      if (quotedPost?.postId) {
+        sideEffects.push(
+          Post.updateOne({ _id: quotedPost.postId }, { $inc: { quoteCount: 1 } }).catch((err) =>
+            console.warn("Failed to increment quoteCount:", err)
+          )
+        );
+        if (quotedParentUserId && String(quotedParentUserId) !== String(user._id)) {
+          sideEffects.push(
+            createNotification({
+              recipientId: quotedParentUserId,
+              senderId: user._id,
+              type: "QUOTE",
+              entityId: post._id,
+              entityModel: "Post",
+              message: `${actorName} quoted your post: "${masterText.slice(0, 60)}${masterText.length > 60 ? "..." : ""}"`,
+              link: postUrl,
+            })
+          );
+        }
+      }
+
+      if (finalContentRef?.type === "list" && (finalContentRef.externalId || finalContentRef.slug)) {
+        sideEffects.push(
+          (async () => {
+            const query =
+              finalContentRef.externalId && mongoose.Types.ObjectId.isValid(finalContentRef.externalId)
+                ? { _id: finalContentRef.externalId }
+                : finalContentRef.slug
+                ? { slug: finalContentRef.slug }
+                : null;
+            if (!query) return;
+
+            const listDoc = await UnifiedList.findOne(query).select("_id userId name").lean();
+            if (!listDoc?.userId) return;
+
+            const listOwnerId = String(listDoc.userId);
+            if (
+              listOwnerId !== String(user._id) &&
+              (!quotedParentUserId || listOwnerId !== String(quotedParentUserId))
+            ) {
+              const listTitle = listDoc.name || finalContentRef.title || "your list";
+              await createNotification({
+                recipientId: listDoc.userId,
+                senderId: user._id,
+                type: "REMIX",
+                entityId: listDoc._id,
+                entityModel: "UnifiedList",
+                message: `${actorName} posted a ranking from your list "${listTitle.slice(0, 50)}${listTitle.length > 50 ? "..." : ""}"`,
+                link: postUrl,
+              });
+            }
+          })().catch((err) => console.warn("Failed to notify list remix:", err))
+        );
+      }
+
+      if (sideEffects.length > 0) {
+        await Promise.allSettled(sideEffects);
+      }
+    }
+
     revalidateTag(`profile-${user._id}`);
 
     return NextResponse.json({
       id: String(post._id),
+      communityId: post.communityId ? String(post.communityId) : null,
       message: "Post created successfully",
     });
   } catch (err) {

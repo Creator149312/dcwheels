@@ -16,6 +16,7 @@ import {
   Film,
   Gamepad2,
   User,
+  Users,
 } from "lucide-react";
 import { EntityTrackingProvider, useEntityTracking } from "@components/EntityTrackingProvider";
 import TrackQuickButton from "@components/TrackQuickButton";
@@ -23,7 +24,29 @@ import AddToListButton from "@components/AddToListButton";
 
 const QuickRateModal = dynamic(() => import("@components/QuickRateModal"), { ssr: false });
 
+const PREVIEW_CACHE_MAX = 100;
+const PREVIEW_CACHE_TTL_MS = 5 * 60 * 1000;
 const previewCache = new Map();
+
+function getCachedPreview(key) {
+  const entry = previewCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    previewCache.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function setCachedPreview(key, data) {
+  if (previewCache.has(key)) previewCache.delete(key);
+  while (previewCache.size >= PREVIEW_CACHE_MAX) {
+    const oldestKey = previewCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    previewCache.delete(oldestKey);
+  }
+  previewCache.set(key, { data, expiresAt: Date.now() + PREVIEW_CACHE_TTL_MS });
+}
 
 const TYPE_META = {
   anime: { label: "Anime", Icon: Tv },
@@ -93,14 +116,29 @@ function PreviewRateButton({ type, topicPageId, name }) {
 export default function EntityQuickViewSheet({ entity, onClose }) {
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const pushedHistoryRef = useRef(false);
   const closedByPopStateRef = useRef(false);
+  const dismissingRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const type = String(entity?.type || "anime").toLowerCase();
   const slug = entity?.slug || "";
   const fallbackId = entity?.entityId || "";
   const href = entity?.href || (slug ? `/${type}/${slug}` : "#");
   const cacheKey = `${type}:${slug || fallbackId}`;
+
+  const dismiss = () => {
+    if (dismissingRef.current) return;
+    if (pushedHistoryRef.current && !closedByPopStateRef.current) {
+      dismissingRef.current = true;
+      window.history.back();
+      return;
+    }
+    onCloseRef.current?.();
+  };
 
   useEffect(() => {
     if (!entity) return;
@@ -111,6 +149,8 @@ export default function EntityQuickViewSheet({ entity, onClose }) {
     if (!pushedHistoryRef.current) {
       window.history.pushState({ __spinpapaOverlay: "entity-preview" }, "");
       pushedHistoryRef.current = true;
+      closedByPopStateRef.current = false;
+      dismissingRef.current = false;
     }
 
     const handleKeyDown = (e) => {
@@ -123,7 +163,8 @@ export default function EntityQuickViewSheet({ entity, onClose }) {
       if (pushedHistoryRef.current) {
         closedByPopStateRef.current = true;
         pushedHistoryRef.current = false;
-        onClose();
+        dismissingRef.current = false;
+        onCloseRef.current?.();
       }
     };
 
@@ -135,53 +176,54 @@ export default function EntityQuickViewSheet({ entity, onClose }) {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("popstate", handlePopState);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [entity]);
 
   useEffect(() => {
     if (!entity) return;
-    const cached = previewCache.get(cacheKey);
+    const cached = getCachedPreview(cacheKey);
     if (cached) {
       setDetail(cached);
+      setFetchError(false);
       setLoading(false);
       return;
     }
 
+    const controller = new AbortController();
     let cancelled = false;
     setLoading(true);
+    setFetchError(false);
 
     const params = new URLSearchParams();
     if (type) params.set("type", type);
     if (slug) params.set("slug", slug);
     if (fallbackId) params.set("id", String(fallbackId));
 
-    fetch(`/api/topicpage/preview?${params.toString()}`)
-      .then((res) => (res.ok ? res.json() : null))
+    fetch(`/api/topicpage/preview?${params.toString()}`, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Preview request failed (${res.status})`);
+        return res.json();
+      })
       .then((data) => {
         if (cancelled) return;
         if (data?.entity) {
-          previewCache.set(cacheKey, data.entity);
+          setCachedPreview(cacheKey, data.entity);
           setDetail(data.entity);
         }
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!cancelled && err.name !== "AbortError") {
+          setFetchError(true);
+        }
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [cacheKey, entity, fallbackId, slug, type]);
-
-  const dismiss = () => {
-    if (pushedHistoryRef.current && !closedByPopStateRef.current) {
-      pushedHistoryRef.current = false;
-      window.history.back();
-      return;
-    }
-    onClose();
-  };
+  }, [cacheKey, entity, fallbackId, retryCount, slug, type]);
 
   if (!entity) return null;
 
@@ -305,6 +347,17 @@ export default function EntityQuickViewSheet({ entity, onClose }) {
                   <div className="h-3 w-5/6 rounded bg-muted animate-pulse" />
                   <div className="h-3 w-2/3 rounded bg-muted animate-pulse" />
                 </div>
+              ) : fetchError && !detail ? (
+                <div className="mt-2.5 flex items-center gap-2 text-xs text-muted-foreground">
+                  <span>Couldn&apos;t load preview details.</span>
+                  <button
+                    type="button"
+                    onClick={() => setRetryCount((n) => n + 1)}
+                    className="font-semibold text-primary hover:underline"
+                  >
+                    Retry
+                  </button>
+                </div>
               ) : detail?.description ? (
                 <p className="mt-2.5 text-xs sm:text-sm text-foreground/85 leading-relaxed line-clamp-5">
                   {detail.description}
@@ -313,6 +366,21 @@ export default function EntityQuickViewSheet({ entity, onClose }) {
                 <p className="mt-2.5 text-xs text-muted-foreground">
                   Open the full hub to view discussions, wheels, and community ratings.
                 </p>
+              )}
+
+              {detail?.community?.slug && (
+                <div className="mt-2.5">
+                  <Link
+                    href={`/communities/${detail.community.slug}`}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/25 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/15 transition"
+                  >
+                    <Users className="w-3 h-3 shrink-0" />
+                    <span>Part of {detail.community.name} Community</span>
+                    {detail.extraCommunityCount > 0 && (
+                      <span className="opacity-75">+{detail.extraCommunityCount}</span>
+                    )}
+                  </Link>
+                </div>
               )}
 
               {detail?.tags?.length > 0 && (

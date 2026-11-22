@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { useSession } from "next-auth/react";
 import { 
   X, 
@@ -8,52 +8,64 @@ import {
   ImageIcon, 
   BarChart2, 
   Plus, 
-  Maximize2,
-  Tv,
-  Film,
-  Gamepad2,
-  Disc3,
   Layers,
-  Sparkles
+  Disc3,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { compressImage } from "@utils/imageCompression";
 import { normalizeTag } from "@lib/slug";
 import AboutTopicPicker from "@components/AboutTopicPicker";
-
-const TYPE_ICONS = {
-  anime: Tv,
-  movie: Film,
-  game: Gamepad2,
-  wheel: Disc3,
-  list: Layers,
-};
+import CharProgressRing from "@components/CharProgressRing";
 
 export default function InlineQuickComposer({
   mode = "inline", // "inline" | "modal"
   defaultTag = "",
   contentRef = null,
-  communityId = null,
+  communityId = undefined,
   communityName = "",
   communitySlug = "",
+  quotedPost = null,
   initialMode = "text", // "text" | "photo" | "poll"
+  initialText = "",
+  initialImageDataUrl = "",
   onClose,
 }) {
   const { data: session } = useSession();
-  const router = useRouter();
 
-  const [text, setText] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [selectedCommunityId, setSelectedCommunityId] = useState(communityId);
-  const [selectedEntities, setSelectedEntities] = useState(() =>
-    contentRef ? [contentRef] : []
+  const draftKey = useMemo(
+    () =>
+      `spinpapa:quick-draft:${
+        communityId || contentRef?.externalId || defaultTag || "feed"
+      }`,
+    [communityId, contentRef?.externalId, defaultTag]
   );
 
-  // Photo state
-  const [imagePreview, setImagePreview] = useState("");
-  const [imageUploading, setImageUploading] = useState(false);
+  const [text, setText] = useState(() => {
+    if (initialText) return initialText;
+    if (typeof window === "undefined") return "";
+    return sessionStorage.getItem(
+      `spinpapa:quick-draft:${
+        communityId || contentRef?.externalId || defaultTag || "feed"
+      }`
+    ) || "";
+  });
+  const [error, setError] = useState("");
+  const isSourceAttachmentRef =
+    contentRef?.type === "list" || contentRef?.type === "wheel";
+
+  const [selectedCommunityId, setSelectedCommunityId] = useState(
+    communityId || undefined
+  );
+  const [selectedEntities, setSelectedEntities] = useState(() =>
+    contentRef && !isSourceAttachmentRef ? [contentRef] : []
+  );
+  const [selectedTags, setSelectedTags] = useState([]);
+
+  // Photo state (supports eager background upload on selection)
+  const [imagePreview, setImagePreview] = useState(initialImageDataUrl || "");
+  const [imageUploading, setImageUploading] = useState(Boolean(initialImageDataUrl));
+  const [uploadedMainImage, setUploadedMainImage] = useState(null);
+  const mainUploadPromiseRef = useRef(null);
   const fileInputRef = useRef(null);
 
   // Poll state (defaults to 2-way VS comparison)
@@ -63,14 +75,22 @@ export default function InlineQuickComposer({
     { text: "", image: "" },
   ]);
   const [pollImagePreviews, setPollImagePreviews] = useState({});
+  const pollUploadPromisesRef = useRef({});
 
   const textareaRef = useRef(null);
 
-  // Auto-focus textarea & handle modal body scroll-locking
+  // Auto-focus textarea, handle Escape, & handle modal body scroll-locking
   useEffect(() => {
     if (mode === "modal") {
       document.body.style.overflow = "hidden";
     }
+
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape" && mode === "modal" && onClose) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
 
     const timer = setTimeout(() => {
       textareaRef.current?.focus();
@@ -80,16 +100,51 @@ export default function InlineQuickComposer({
     }, 50);
 
     return () => {
+      window.removeEventListener("keydown", handleKeyDown);
       if (mode === "modal") {
         document.body.style.overflow = "";
       }
       clearTimeout(timer);
     };
-  }, [mode, initialMode]);
+  }, [mode, initialMode, onClose]);
 
-  // Adjust textarea height automatically
+  // Eagerly upload any pre-attached image (e.g., Tier List snapshot or Spin Trophy Card)
+  useEffect(() => {
+    if (!initialImageDataUrl) return;
+    let cancelled = false;
+    setImagePreview(initialImageDataUrl);
+    setImageUploading(true);
+    setUploadedMainImage(null);
+
+    const uploadPromise = uploadImageDataUrl(initialImageDataUrl, "post")
+      .then((data) => {
+        if (!cancelled && data?.url) {
+          setUploadedMainImage({ url: data.url, variants: data.variants || null });
+        }
+        return data;
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (!cancelled) setImageUploading(false);
+      });
+    mainUploadPromiseRef.current = uploadPromise;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialImageDataUrl]);
+
+  // Adjust textarea height automatically & persist draft
   const handleTextChange = (e) => {
-    setText(e.target.value);
+    const val = e.target.value;
+    setText(val);
+    if (typeof window !== "undefined") {
+      if (val.trim()) {
+        sessionStorage.setItem(draftKey, val);
+      } else {
+        sessionStorage.removeItem(draftKey);
+      }
+    }
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
       const maxHeight = mode === "modal" ? 220 : 180;
@@ -97,7 +152,17 @@ export default function InlineQuickComposer({
     }
   };
 
-  // Image handling for main post
+  const uploadImageDataUrl = async (dataUrl, uploadMode) => {
+    const res = await fetch("/api/post/upload-image", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dataUrl, mode: uploadMode }),
+    });
+    if (!res.ok) return null;
+    return res.json();
+  };
+
+  // Image handling for main post (eager background upload)
   const handleMainImageSelect = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -110,6 +175,7 @@ export default function InlineQuickComposer({
 
     try {
       setImageUploading(true);
+      setUploadedMainImage(null);
       const compressed = await compressImage(file, {
         maxSizeMB: 0.8,
         maxWidthOrHeight: 1200,
@@ -118,8 +184,20 @@ export default function InlineQuickComposer({
 
       const reader = new FileReader();
       reader.onload = (uploadEvent) => {
-        setImagePreview(uploadEvent.target.result);
-        setImageUploading(false);
+        const dataUrl = uploadEvent.target.result;
+        setImagePreview(dataUrl);
+        const uploadPromise = uploadImageDataUrl(dataUrl, "post")
+          .then((data) => {
+            if (data?.url) {
+              setUploadedMainImage({ url: data.url, variants: data.variants || null });
+            }
+            return data;
+          })
+          .catch(() => null)
+          .finally(() => {
+            setImageUploading(false);
+          });
+        mainUploadPromiseRef.current = uploadPromise;
       };
       reader.readAsDataURL(compressed);
     } catch (err) {
@@ -128,7 +206,7 @@ export default function InlineQuickComposer({
     }
   };
 
-  // Poll option image select
+  // Poll option image select (eager background upload)
   const handlePollOptionImageSelect = async (index, file) => {
     if (!file) return;
     setError("");
@@ -149,6 +227,25 @@ export default function InlineQuickComposer({
           return next;
         });
         setPollImagePreviews((prev) => ({ ...prev, [index]: dataUrl }));
+
+        pollUploadPromisesRef.current[index] = uploadImageDataUrl(dataUrl, "poll")
+          .then((pData) => {
+            if (pData?.url) {
+              setPollOptions((prev) => {
+                const next = [...prev];
+                if (next[index]) {
+                  next[index] = {
+                    ...next[index],
+                    image: pData.url,
+                    imageVariants: pData.variants || null,
+                  };
+                }
+                return next;
+              });
+            }
+            return pData;
+          })
+          .catch(() => null);
       };
       reader.readAsDataURL(compressed);
     } catch (err) {
@@ -182,30 +279,7 @@ export default function InlineQuickComposer({
     }
   };
 
-  // Full page redirect if user wants extensive editing
-  const handleOpenFullPage = () => {
-    const params = new URLSearchParams();
-    if (defaultTag) params.set("tag", defaultTag);
-    if (selectedCommunityId || communitySlug) {
-      params.set("community", communitySlug || selectedCommunityId);
-    }
-    if (hasPoll) params.set("poll", "true");
-    const activeRef = selectedEntities[0] || contentRef;
-    if (activeRef?.externalId) params.set("cr_id", activeRef.externalId);
-    if (activeRef?.type) params.set("cr_type", activeRef.type);
-    if (activeRef?.slug) params.set("cr_slug", activeRef.slug);
-    if (activeRef?.title) params.set("cr_title", activeRef.title.slice(0, 100));
-    if (activeRef?.image && !activeRef.image.startsWith("data:") && activeRef.image.length < 500) {
-      params.set("cr_image", activeRef.image);
-    }
-    if (text.trim()) {
-      sessionStorage.setItem("post-draft", text.trim());
-    }
-    if (onClose) onClose();
-    router.push(`/posts/create?${params.toString()}`);
-  };
-
-  // Submit post directly to feed without page hop
+  // Submit post optimistically: close modal immediately and confirm in background
   const handleSubmit = async (e) => {
     e?.preventDefault();
     setError("");
@@ -235,61 +309,114 @@ export default function InlineQuickComposer({
       }
     }
 
-    setLoading(true);
+    // Snapshot current state before closing the modal
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const snapshotImagePreview = imagePreview;
+    const snapshotUploadedMain = uploadedMainImage;
+    const snapshotMainPromise = mainUploadPromiseRef.current;
+    const snapshotPollOptions = hasPoll
+      ? pollOptions.filter((o) => o.text?.trim()).map((o) => ({ ...o }))
+      : [];
+    const snapshotPollPromises = { ...pollUploadPromisesRef.current };
+    const snapshotEntities = [...selectedEntities];
+    const snapshotCommunityId = selectedCommunityId;
+    const activeRef = isSourceAttachmentRef
+      ? contentRef
+      : snapshotEntities[0] || contentRef || null;
+    const quotedPostId = quotedPost
+      ? String(quotedPost._id || quotedPost.id || quotedPost.postId)
+      : undefined;
+
+    // Build tags: explicit custom topic first (so tags[0] is the primary topic),
+    // followed by defaultTag and any inline #hashtags typed in the body.
+    const tags = [...selectedTags];
+    const normDefault = defaultTag ? normalizeTag(defaultTag) : "";
+    if (normDefault && !tags.includes(normDefault)) {
+      tags.push(normDefault);
+    }
+    const tagRegex = /#([a-zA-Z0-9-_]+)/g;
+    let match;
+    while ((match = tagRegex.exec(trimmed)) !== null) {
+      const normalized = normalizeTag(match[1]);
+      if (normalized && !tags.includes(normalized)) {
+        tags.push(normalized);
+      }
+    }
+
+    // 1. Optimistically prepend to the feed and close modal immediately
+    if (typeof window !== "undefined") {
+      sessionStorage.removeItem(draftKey);
+      window.dispatchEvent(
+        new CustomEvent("spinpapa:postCreated", {
+          detail: {
+            _id: tempId,
+            id: tempId,
+            isOptimistic: true,
+            content: trimmed,
+            image: snapshotUploadedMain?.url || snapshotImagePreview || null,
+            imageVariants: snapshotUploadedMain?.variants || null,
+            hasPoll,
+            pollOptions: hasPoll
+              ? snapshotPollOptions.map((o, idx) => ({
+                  ...o,
+                  _id: `temp-opt-${idx}`,
+                  voteCount: 0,
+                }))
+              : [],
+            authorName: session?.user?.name || "You",
+            authorHandle: session?.user?.username || null,
+            authorImage: session?.user?.image || null,
+            userId: session?.user?.id || null,
+            tags,
+            contentRef: activeRef || null,
+            entities: snapshotEntities,
+            communityId: snapshotCommunityId || null,
+            quotedPost: quotedPost || null,
+            isPublic: true,
+          },
+        })
+      );
+    }
+
+    if (onClose) onClose();
 
     try {
-      // 1. Upload main image to blob if present
-      let uploadedImage = null;
-      let uploadedVariants = null;
-      if (imagePreview && imagePreview.startsWith("data:")) {
-        const upRes = await fetch("/api/post/upload-image", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ dataUrl: imagePreview, mode: "post" }),
-        });
-        if (upRes.ok) {
-          const upData = await upRes.json();
+      // 2. Resolve main image (already uploaded eagerly, or await in-flight upload)
+      let uploadedImage = snapshotUploadedMain?.url || null;
+      let uploadedVariants = snapshotUploadedMain?.variants || null;
+      if (!uploadedImage && snapshotImagePreview && snapshotImagePreview.startsWith("data:")) {
+        const upData = snapshotMainPromise
+          ? await snapshotMainPromise
+          : await uploadImageDataUrl(snapshotImagePreview, "post");
+        if (upData?.url) {
           uploadedImage = upData.url;
           uploadedVariants = upData.variants || null;
         }
       }
 
-      // 2. Upload poll images if present
-      let finalPollOptions = [...pollOptions];
+      // 3. Resolve poll option images in parallel
+      let finalPollOptions = snapshotPollOptions;
       if (hasPoll) {
-        for (let i = 0; i < finalPollOptions.length; i++) {
-          const opt = finalPollOptions[i];
-          if (opt.image && opt.image.startsWith("data:")) {
-            const pRes = await fetch("/api/post/upload-image", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ dataUrl: opt.image, mode: "poll" }),
-            });
-            if (pRes.ok) {
-              const pData = await pRes.json();
-              finalPollOptions[i] = {
-                ...finalPollOptions[i],
-                image: pData.url,
-                imageVariants: pData.variants || null,
-              };
+        finalPollOptions = await Promise.all(
+          snapshotPollOptions.map(async (opt, i) => {
+            if (opt.image && opt.image.startsWith("data:")) {
+              const pData = snapshotPollPromises[i]
+                ? await snapshotPollPromises[i]
+                : await uploadImageDataUrl(opt.image, "poll");
+              if (pData?.url) {
+                return {
+                  ...opt,
+                  image: pData.url,
+                  imageVariants: pData.variants || null,
+                };
+              }
             }
-          }
-        }
-      }
-
-      // 3. Extract hashtags
-      const tags = defaultTag ? [normalizeTag(defaultTag)] : [];
-      const tagRegex = /#([a-zA-Z0-9-_]+)/g;
-      let match;
-      while ((match = tagRegex.exec(trimmed)) !== null) {
-        const normalized = normalizeTag(match[1]);
-        if (normalized && !tags.includes(normalized)) {
-          tags.push(normalized);
-        }
+            return opt;
+          })
+        );
       }
 
       // 4. Create post via API
-      const activeRef = selectedEntities[0] || contentRef || null;
       const res = await fetch("/api/post/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -301,8 +428,9 @@ export default function InlineQuickComposer({
           pollOptions: hasPoll ? finalPollOptions : [],
           tags,
           contentRef: activeRef,
-          entities: selectedEntities,
-          communityId: selectedCommunityId || null,
+          entities: snapshotEntities,
+          communityId: snapshotCommunityId,
+          ...(quotedPostId ? { quotedPostId } : {}),
           isPublic: true,
         }),
       });
@@ -312,44 +440,62 @@ export default function InlineQuickComposer({
         throw new Error(errData.message || "Failed to publish post");
       }
 
-      const { id } = await res.json();
+      const { id, communityId: createdCommunityId } = await res.json();
 
-      // Dispatch event to prepend post directly onto the top of the feed stream
       if (typeof window !== "undefined") {
         window.dispatchEvent(
-          new CustomEvent("spinpapa:postCreated", {
+          new CustomEvent("spinpapa:postConfirmed", {
             detail: {
-              _id: id,
-              id: id,
-              content: trimmed,
-              image: uploadedImage,
-              imageVariants: uploadedVariants,
-              hasPoll,
-              pollOptions: hasPoll
-                ? finalPollOptions.map((o) => ({ ...o, voteCount: 0 }))
-                : [],
-              authorName: session?.user?.name || "You",
-              authorHandle: session?.user?.username || null,
-              authorImage: session?.user?.image || null,
-              userId: session?.user?.id || null,
-              tags,
-              contentRef: activeRef || null,
-              entities: selectedEntities,
-              communityId: selectedCommunityId || null,
-              isPublic: true,
+              tempId,
+              realPost: {
+                _id: id,
+                id: id,
+                image: uploadedImage,
+                imageVariants: uploadedVariants,
+                pollOptions: hasPoll
+                  ? finalPollOptions.map((o) => ({ ...o, voteCount: 0 }))
+                  : [],
+                communityId:
+                  createdCommunityId !== undefined
+                    ? createdCommunityId
+                    : snapshotCommunityId || null,
+              },
             },
           })
         );
       }
 
       toast.success("Published!");
-      if (onClose) onClose();
     } catch (err) {
-      setError(err.message || "Something went wrong");
-    } finally {
-      setLoading(false);
+      if (typeof window !== "undefined") {
+        sessionStorage.setItem(draftKey, trimmed);
+        window.dispatchEvent(
+          new CustomEvent("spinpapa:postFailed", {
+            detail: { tempId },
+          })
+        );
+      }
+      toast.error(err.message || "Failed to publish post. Draft restored.");
     }
   };
+
+  const suggestionText = useMemo(
+    () =>
+      [text, ...(hasPoll ? pollOptions.map((o) => o?.text || "") : [])]
+        .filter(Boolean)
+        .join(" "),
+    [text, hasPoll, pollOptions]
+  );
+
+  const suggestionTags = useMemo(
+    () => [
+      ...(defaultTag ? [normalizeTag(defaultTag)] : []),
+      ...Array.from(text.matchAll(/#([a-zA-Z0-9-_]+)/g), (m) =>
+        normalizeTag(m[1])
+      ).filter(Boolean),
+    ],
+    [defaultTag, text]
+  );
 
   const avatarInitial = session?.user?.name
     ? session.user.name.charAt(0).toUpperCase()
@@ -358,106 +504,121 @@ export default function InlineQuickComposer({
   // Inner Form Content rendered in both inline and modal containers
   const formContent = (
     <div className="flex flex-col h-full">
-      {/* Top Header: Avatar + Expand to Full Page + Close */}
-      <div className="flex items-center justify-between pb-2 mb-2 border-b border-border/40">
-        <div className="flex items-center gap-2 flex-wrap min-w-0">
-          <div className="w-7 h-7 rounded-full bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/30 flex items-center justify-center text-xs font-black text-primary shrink-0">
-            {avatarInitial}
-          </div>
-          <span className="text-xs font-bold text-foreground truncate max-w-[120px]">
-            {session?.user?.name || "New Post"}
-          </span>
-
-          {/* Connected Topic / Content Reference Chip */}
-          {contentRef && (
-            <div
-              title={`Posting in ${contentRef.title || contentRef.type} (topic tags auto-linked)`}
-              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/25 text-primary text-[11px] font-bold max-w-[220px] truncate"
-            >
-              {contentRef.image ? (
-                <img
-                  src={contentRef.image}
-                  alt={contentRef.title || "Topic"}
-                  className="w-3.5 h-3.5 rounded-full object-cover shrink-0 border border-primary/30"
-                />
-              ) : (
-                (() => {
-                  const Icon = TYPE_ICONS[contentRef.type] || Sparkles;
-                  return <Icon size={11} className="shrink-0" />;
-                })()
-              )}
-              <span className="truncate">{contentRef.title || contentRef.type}</span>
-            </div>
-          )}
-
-          {defaultTag && !contentRef && !selectedCommunityId && (
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold truncate">
-              #{defaultTag}
-            </span>
-          )}
-
-          {communityName && selectedCommunityId === communityId && (
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-semibold truncate">
-              In {communityName}
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1">
+      {/* Threads-style Modal Top Bar */}
+      {mode === "modal" && (
+        <div className="grid grid-cols-3 items-center pb-3 mb-3 border-b border-border/40">
           <button
             type="button"
-            onClick={handleOpenFullPage}
-            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition"
-            title="Open in Full Composer"
-            aria-label="Open full page"
+            onClick={onClose}
+            className="justify-self-start text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
           >
-            <Maximize2 size={15} />
+            Cancel
           </button>
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition"
-              title="Close"
-              aria-label="Close"
-            >
-              <X size={16} />
-            </button>
-          )}
+          <span className="justify-self-center text-sm font-bold text-foreground">
+            New post
+          </span>
+          <div />
         </div>
-      </div>
+      )}
 
-      {/* Unified "What is this about?" compact picker */}
-      <div className="mb-2">
-        <AboutTopicPicker
-          compact
-          entities={selectedEntities}
-          onEntitiesChange={setSelectedEntities}
-          communityId={selectedCommunityId}
-          onCommunityChange={(id) => setSelectedCommunityId(id)}
-          locked={Boolean(contentRef?.externalId)}
-          onAddTagFallback={(tag) => setText((prev) => `${prev.trim()} #${tag} `)}
-          disabled={loading}
-        />
-      </div>
+      {/* Main 2-Column Threads Rail (Avatar + Vertical Line | Content) */}
+      <div className={`flex gap-3 ${mode === "modal" ? "flex-1 overflow-y-auto overscroll-contain pr-0.5" : ""}`}>
+        {/* Left Avatar Rail */}
+        <div className="flex flex-col items-center shrink-0 pt-0.5">
+          {session?.user?.image ? (
+            <img
+              src={session.user.image}
+              alt={session.user.name || "User"}
+              className="w-9 h-9 rounded-full object-cover border border-border"
+            />
+          ) : (
+            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/30 flex items-center justify-center text-xs font-black text-primary">
+              {avatarInitial}
+            </div>
+          )}
+          <div className="w-0.5 flex-1 min-h-[24px] bg-border/60 rounded-full mt-2" />
+        </div>
 
-      {/* Main Form Fields Container (scrollable in modal mode) */}
-      <div className={mode === "modal" ? "flex-1 overflow-y-auto space-y-3 p-1 overscroll-contain" : "space-y-3"}>
-        {/* Textarea */}
-        <textarea
-          ref={textareaRef}
-          value={text}
-          onChange={handleTextChange}
-          placeholder={hasPoll ? "What's the matchup or question? Type #tag to add topics..." : "What's on your mind? Type #tag to add topics..."}
-          rows={mode === "modal" ? 3 : 2}
-          maxLength={600}
-          className="w-full bg-transparent resize-none border-none outline-none text-sm sm:text-base font-normal text-foreground placeholder:text-muted-foreground/60 leading-relaxed"
-        />
+        {/* Right Composer Column */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          {/* Single-line Username + Inline Topic Picker */}
+          <div className="flex items-start justify-between gap-2 mb-1">
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0 flex-1">
+              <span className="text-sm font-bold text-foreground truncate max-w-[160px]">
+                {session?.user?.name || "New Post"}
+              </span>
 
-        {/* Main Single Photo Preview */}
+              {defaultTag &&
+                selectedEntities.length === 0 &&
+                !selectedCommunityId &&
+                selectedTags.length === 0 && (
+                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold truncate">
+                    #{defaultTag}
+                  </span>
+                )}
+
+              <div className="min-w-0 flex-1 basis-auto">
+                <AboutTopicPicker
+                  compact
+                  threadsInline
+                  inlineDropdown={mode === "modal"}
+                  entities={selectedEntities}
+                  onEntitiesChange={setSelectedEntities}
+                  communityId={selectedCommunityId}
+                  onCommunityChange={setSelectedCommunityId}
+                  tags={selectedTags}
+                  onTagsChange={setSelectedTags}
+                  suggestionText={suggestionText}
+                  suggestionTags={suggestionTags}
+                  locked={Boolean(contentRef?.externalId) && !isSourceAttachmentRef}
+                  disabled={false}
+                />
+              </div>
+            </div>
+
+            {mode !== "modal" && onClose && (
+              <div className="flex items-center gap-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition"
+                  title="Close"
+                  aria-label="Close"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-3">
+            {/* Textarea */}
+            <textarea
+              ref={textareaRef}
+              value={text}
+              onChange={handleTextChange}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  if (!imageUploading && text.trim()) {
+                    handleSubmit();
+                  }
+                }
+              }}
+              placeholder={hasPoll ? "What's the matchup or question?" : "What's new? Ask a question or start a VS..."}
+              rows={mode === "modal" ? 3 : 2}
+              maxLength={600}
+              className="w-full bg-transparent resize-none border-none outline-none text-sm sm:text-[15px] font-normal text-foreground placeholder:text-muted-foreground/60 leading-relaxed"
+            />
+
+        {/* Main Single Photo Preview (natural aspect ratio, height-capped without cropping) */}
         {imagePreview && (
-          <div className="relative mt-2 rounded-xl overflow-hidden border border-border bg-muted/40 aspect-video max-h-56">
-            <img src={imagePreview} alt="Preview" className="w-full h-full object-cover" />
+          <div className="relative mt-2 inline-block max-w-full rounded-xl overflow-hidden border border-border bg-muted/40">
+            <img
+              src={imagePreview}
+              alt="Preview"
+              className="block w-auto max-w-full h-auto max-h-72 object-contain"
+            />
             {imageUploading && (
               <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
                 <Loader2 className="animate-spin text-white" size={24} />
@@ -466,13 +627,31 @@ export default function InlineQuickComposer({
             {!imageUploading && (
               <button
                 type="button"
-                onClick={() => setImagePreview("")}
+                onClick={() => {
+                  setImagePreview("");
+                  setUploadedMainImage(null);
+                  mainUploadPromiseRef.current = null;
+                }}
                 className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/70 hover:bg-destructive text-white flex items-center justify-center transition"
                 aria-label="Remove image"
               >
                 <X size={14} />
               </button>
             )}
+          </div>
+        )}
+
+        {/* Subtle Source Attribution for List / Wheel attachments (mirrors PostCard) */}
+        {isSourceAttachmentRef && contentRef?.title && (
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground pt-0.5 max-w-full">
+            {contentRef.type === "list" ? (
+              <Layers size={13} className="shrink-0 text-primary/80" />
+            ) : (
+              <Disc3 size={13} className="shrink-0 text-primary/80" />
+            )}
+            <span className="truncate">
+              From {contentRef.type}: <span className="text-foreground/90">{contentRef.title}</span>
+            </span>
           </div>
         )}
 
@@ -504,32 +683,8 @@ export default function InlineQuickComposer({
                 return (
                   <div
                     key={idx}
-                    className="rounded-lg border border-border bg-card p-2 flex flex-col gap-2"
+                    className="rounded-lg border border-border bg-card p-1.5 flex flex-col gap-1.5"
                   >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-[11px] font-bold text-muted-foreground uppercase">
-                        Option {idx + 1}
-                      </span>
-                      <label
-                        htmlFor={`inline-poll-opt-${idx}`}
-                        className="cursor-pointer text-[11px] flex items-center gap-1 text-primary hover:underline font-semibold"
-                      >
-                        <ImageIcon size={12} />
-                        {hasImg ? "Change Photo" : "Add Photo"}
-                      </label>
-                      <input
-                        type="file"
-                        id={`inline-poll-opt-${idx}`}
-                        accept="image/jpeg,image/png,image/webp"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) handlePollOptionImageSelect(idx, file);
-                          e.target.value = "";
-                        }}
-                      />
-                    </div>
-
                     {hasImg && (
                       <div className="relative w-full aspect-16/9 max-h-24 rounded overflow-hidden border border-border">
                         <img
@@ -558,14 +713,35 @@ export default function InlineQuickComposer({
                       </div>
                     )}
 
-                    <input
-                      type="text"
-                      value={opt.text}
-                      onChange={(e) => handlePollOptionChange(idx, e.target.value)}
-                      placeholder={`Name or Title ${idx + 1}`}
-                      maxLength={65}
-                      className="w-full px-2.5 py-1.5 rounded-md border border-border bg-background text-xs font-medium text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={opt.text}
+                        onChange={(e) => handlePollOptionChange(idx, e.target.value)}
+                        placeholder={`Choice ${idx + 1}`}
+                        maxLength={65}
+                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md border border-border/70 bg-background text-xs font-medium text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                      <label
+                        htmlFor={`inline-poll-opt-${idx}`}
+                        className="cursor-pointer p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-muted transition shrink-0"
+                        title={hasImg ? "Change Photo" : "Add Photo"}
+                        aria-label={hasImg ? "Change Photo" : "Add Photo"}
+                      >
+                        <ImageIcon size={15} />
+                      </label>
+                      <input
+                        type="file"
+                        id={`inline-poll-opt-${idx}`}
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) handlePollOptionImageSelect(idx, file);
+                          e.target.value = "";
+                        }}
+                      />
+                    </div>
                   </div>
                 );
               })}
@@ -592,10 +768,40 @@ export default function InlineQuickComposer({
           </div>
         )}
 
+        {/* Quoted Post Preview (Threads-style in-place quote) */}
+        {quotedPost && (
+          <div className="mt-2 rounded-xl border border-border/70 bg-muted/30 p-3 flex items-start gap-2.5">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                <span className="truncate">{quotedPost.authorName || "User"}</span>
+                {quotedPost.authorHandle && (
+                  <span className="text-muted-foreground font-normal truncate">
+                    @{quotedPost.authorHandle}
+                  </span>
+                )}
+              </div>
+              {quotedPost.content && (
+                <p className="text-xs text-muted-foreground line-clamp-2 mt-1">
+                  {quotedPost.content}
+                </p>
+              )}
+            </div>
+            {quotedPost.image && (
+              <img
+                src={quotedPost.image}
+                alt="Quoted post"
+                className="w-12 h-12 rounded-lg object-cover shrink-0 border border-border/50"
+              />
+            )}
+          </div>
+        )}
+
         {/* Error message */}
         {error && (
           <p className="mt-2 text-xs font-semibold text-destructive">{error}</p>
         )}
+          </div>
+        </div>
       </div>
 
       {/* Bottom Action Bar */}
@@ -637,30 +843,17 @@ export default function InlineQuickComposer({
           </button>
         </div>
 
-        {/* Char count + Submit button */}
-        <div className="flex items-center gap-3">
-          <span
-            className={`text-[10px] font-bold ${
-              text.length > 550 ? "text-destructive" : "text-muted-foreground/60"
-            }`}
-          >
-            {text.length}/600
-          </span>
+        {/* Char progress ring + Submit button */}
+        <div className="flex items-center gap-2.5">
+          <CharProgressRing length={text.length} max={600} />
 
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={loading || imageUploading || !text.trim()}
+            disabled={imageUploading || !text.trim()}
             className="px-4 py-1.5 rounded-full bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 shadow-xs active:scale-95"
           >
-            {loading ? (
-              <>
-                <Loader2 size={13} className="animate-spin" />
-                Posting...
-              </>
-            ) : (
-              "Post"
-            )}
+            Post
           </button>
         </div>
       </div>

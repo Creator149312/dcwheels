@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useRef, useEffect, Suspense } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo, Suspense } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Plus, X, Loader2, ImageIcon, BarChart2, Earth, Lock } from "lucide-react";
@@ -10,6 +10,7 @@ import { getListUrl } from "@utils/UrlHandler";
 import { normalizeTag } from "@lib/slug";
 import Image from "next/image";
 import AboutTopicPicker, { resolveCommunityByParam } from "@components/AboutTopicPicker";
+import CharProgressRing from "@components/CharProgressRing";
 
 function stripHtml(raw) {
   if (!raw) return "";
@@ -124,7 +125,7 @@ function CreatePostForm() {
   const [isPublic, setIsPublic] = useState(true);
   const [quotedPost, setQuotedPost] = useState(null);
   const communityParam = searchParams.get("community");
-  const [communityId, setCommunityId] = useState(null);
+  const [communityId, setCommunityId] = useState(undefined);
   const [wasOriginallyPublic, setWasOriginallyPublic] = useState(false);
 
   // Pre-fill community from ?community=slug-or-id if not editing an existing post
@@ -699,6 +700,7 @@ function CreatePostForm() {
     setError("");
     setUploadProgress(0);
     setUploadStage("");
+    let didNavigate = false;
 
     try {
       let finalImageUrl = image || null;
@@ -804,14 +806,39 @@ function CreatePostForm() {
       }
 
       const result = await res.json();
+      const targetId = result?.id || postId;
+      if (!targetId) {
+        throw new Error("Post saved, but no post ID was returned.");
+      }
+      didNavigate = true;
       sessionStorage.removeItem("post-draft");
-      router.push(`/posts/${result.id || postId}`);
+      router.push(`/posts/${targetId}`);
     } catch (err) {
       setError(err.message);
     } finally {
-      setLoading(false);
+      if (!didNavigate) {
+        setLoading(false);
+      }
     }
   };
+
+  const suggestionText = useMemo(
+    () =>
+      [text, ...(hasPoll ? pollOptions.map((o) => o?.text || "") : [])]
+        .filter(Boolean)
+        .join(" "),
+    [text, hasPoll, pollOptions]
+  );
+
+  const suggestionTags = useMemo(
+    () => [
+      ...explicitTags,
+      ...Array.from(text.matchAll(/#([a-zA-Z0-9-_]+)/g), (m) =>
+        normalizeTag(m[1])
+      ).filter(Boolean),
+    ],
+    [explicitTags, text]
+  );
 
   if (status === "loading") {
     return (
@@ -861,9 +888,9 @@ function CreatePostForm() {
             </div>
             
             <div className="flex-1 min-w-0 flex flex-col">
-              {/* Header bar: User Name */}
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                <div className="flex items-center gap-2">
+              {/* Single-line Username + Inline Topic Picker */}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-2.5">
+                <div className="flex items-center gap-2 shrink-0">
                   <div className="sm:hidden">
                     <Image 
                       src={userImage} 
@@ -875,26 +902,37 @@ function CreatePostForm() {
                   </div>
                   <span className="font-bold text-sm text-foreground">{session?.user?.name || "User"}</span>
                 </div>
-              </div>
 
-              {/* Unified "What is this about?" picker */}
-              <div className="mb-3">
-                <AboutTopicPicker
-                  entities={entities}
-                  onEntitiesChange={setEntities}
-                  communityId={communityId}
-                  onCommunityChange={(id) => setCommunityId(id)}
-                  locked={Boolean(cr_id && cr_type && cr_type !== "wheel")}
-                  onAddTagFallback={(tag) => {
-                    setText((prev) => `${prev.trim()} #${tag} `);
-                  }}
-                  disabled={loading}
-                />
+                <div className="min-w-0 flex-1 basis-auto">
+                  <AboutTopicPicker
+                    compact
+                    threadsInline
+                    entities={entities}
+                    onEntitiesChange={setEntities}
+                    communityId={communityId}
+                    onCommunityChange={setCommunityId}
+                    suggestionText={suggestionText}
+                    suggestionTags={suggestionTags}
+                    locked={Boolean(cr_id && cr_type && cr_type !== "wheel")}
+                    onAddTagFallback={(tag) => {
+                      setText((prev) => `${prev.trim()} #${tag} `);
+                    }}
+                    disabled={loading}
+                  />
+                </div>
               </div>
               
               <textarea
                 ref={textareaRef}
                 value={text}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                    e.preventDefault();
+                    if (!loading && (text.trim() || image) && text.length <= 600) {
+                      e.currentTarget.form?.requestSubmit();
+                    }
+                  }
+                }}
                 onChange={(e) => {
                   const val = e.target.value;
                   setText(val);
@@ -910,7 +948,7 @@ function CreatePostForm() {
                     setTagQuery("");
                   }
                 }}
-                placeholder="What's on your mind? Type #tag to add topics..."
+                placeholder="What's on your mind? Ask a question or start a VS..."
                 maxLength={600}
                 rows={4}
                 className="w-full text-base sm:text-lg placeholder:text-muted-foreground/60 bg-transparent border-none focus:outline-none focus:ring-0 resize-none overflow-hidden text-foreground leading-relaxed transition-all"
@@ -1220,11 +1258,7 @@ function CreatePostForm() {
             )}
             
             <div className="flex items-center gap-3">
-              <div className={`text-[10px] font-bold tracking-tighter ${
-                text.length > 550 ? "text-destructive" : "text-muted-foreground/60"
-              }`}>
-                {text.length}/600
-              </div>
+              <CharProgressRing length={text.length} max={600} />
 
               <button
                 type="button"

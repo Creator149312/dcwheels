@@ -26,7 +26,7 @@ const notificationSchema = new Schema(
     },
     type: { 
       type: String, 
-      enum: ["LIKE", "COMMENT", "REPLY", "FOLLOW", "SYSTEM", "WHEEL_CLONE"], 
+      enum: ["LIKE", "COMMENT", "REPLY", "FOLLOW", "QUOTE", "REMIX", "SYSTEM", "WHEEL_CLONE"], 
       required: true 
     },
     entityId: { 
@@ -35,7 +35,7 @@ const notificationSchema = new Schema(
     },
     entityModel: { 
       type: String, 
-      enum: ["Post", "Comment", "Ask", "Wheel", "User", "UserWheel", "DecisionLog"],
+      enum: ["Post", "Comment", "Ask", "Wheel", "User", "UserWheel", "DecisionLog", "UnifiedList"],
       required: false 
     },
     isRead: { 

@@ -1,0 +1,48 @@
+"use client";
+
+import { createContext, useContext, useState, useCallback } from "react";
+import dynamic from "next/dynamic";
+
+const InlineQuickComposer = dynamic(
+  () => import("@components/InlineQuickComposer"),
+  { ssr: false }
+);
+
+const PostComposerContext = createContext(() => {});
+
+export function PostComposerProvider({ children }) {
+  const [composerProps, setComposerProps] = useState(null);
+
+  const openPostComposer = useCallback((options = {}) => {
+    setComposerProps({ ...options });
+  }, []);
+
+  const closePostComposer = useCallback(() => {
+    setComposerProps(null);
+  }, []);
+
+  return (
+    <PostComposerContext.Provider value={openPostComposer}>
+      {children}
+      {composerProps && (
+        <InlineQuickComposer
+          mode="modal"
+          defaultTag={composerProps.defaultTag || ""}
+          contentRef={composerProps.contentRef || null}
+          communityId={composerProps.communityId}
+          communityName={composerProps.communityName || ""}
+          communitySlug={composerProps.communitySlug || ""}
+          quotedPost={composerProps.quotedPost || null}
+          initialMode={composerProps.initialMode || "text"}
+          initialText={composerProps.initialText || ""}
+          initialImageDataUrl={composerProps.initialImageDataUrl || ""}
+          onClose={closePostComposer}
+        />
+      )}
+    </PostComposerContext.Provider>
+  );
+}
+
+export function usePostComposer() {
+  return useContext(PostComposerContext);
+}

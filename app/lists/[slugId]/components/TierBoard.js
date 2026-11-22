@@ -14,10 +14,12 @@ const DEFAULT_TIERS = [
 export default function TierBoard({
   list,
   isOwner,
+  canEdit = undefined,
   onReorder,
   onSpinTier,
   deleteItem,
 }) {
+  const editable = canEdit !== undefined ? canEdit : isOwner;
   const tiers = list.tierConfig?.length ? list.tierConfig : DEFAULT_TIERS;
   const items = list.items || [];
 
@@ -43,20 +45,20 @@ export default function TierBoard({
   });
 
   const handleDragStart = (e, itemId) => {
-    if (!isOwner) return;
+    if (!editable) return;
     setDraggedItemId(itemId);
     e.dataTransfer.setData("text/plain", itemId);
     e.dataTransfer.effectAllowed = "move";
   };
 
   const handleDragOver = (e) => {
-    if (!isOwner) return;
+    if (!editable) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
   };
 
   const handleDrop = (e, targetTierKey) => {
-    if (!isOwner) return;
+    if (!editable) return;
     e.preventDefault();
     const itemId = e.dataTransfer.getData("text/plain") || draggedItemId;
     if (!itemId) return;
@@ -109,10 +111,10 @@ export default function TierBoard({
     return (
       <div
         key={itemIdStr}
-        draggable={isOwner}
+        draggable={editable}
         onDragStart={(e) => handleDragStart(e, itemIdStr)}
         onClick={() => {
-          if (!isOwner) return;
+          if (!editable) return;
           // Toggle selection for Tap-to-Place on mobile & desktop
           setSelectedItemId((prev) => (prev === itemIdStr ? null : itemIdStr));
           setActiveItemMenuId(null);
@@ -121,7 +123,7 @@ export default function TierBoard({
           isSelected
             ? "ring-2 ring-primary border-primary scale-105 z-20 shadow-md"
             : "border-border/80 hover:border-primary/50"
-        } ${isOwner ? "cursor-pointer sm:cursor-grab active:cursor-grabbing" : ""}`}
+        } ${editable ? "cursor-pointer sm:cursor-grab active:cursor-grabbing" : ""}`}
       >
         {thumbnail ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -155,8 +157,8 @@ export default function TierBoard({
           </p>
         </div>
 
-        {/* Owner Move Button (Tap to pick tier) */}
-        {isOwner && (
+        {/* Move Button (Tap to pick tier) */}
+        {editable && (
           <button
             type="button"
             onClick={(e) => {
@@ -171,7 +173,7 @@ export default function TierBoard({
         )}
 
         {/* Tier Picker Popover Menu */}
-        {isMenuOpen && isOwner && (
+        {isMenuOpen && editable && (
           <div
             className="absolute inset-0 bg-background/95 backdrop-blur-sm z-30 p-1 flex flex-col justify-center gap-1 animate-in fade-in zoom-in-95 duration-100"
             onClick={(e) => e.stopPropagation()}
@@ -250,7 +252,7 @@ export default function TierBoard({
               {/* Items Container for this Tier */}
               <div
                 onClick={() => {
-                  if (selectedItemId && isOwner) {
+                  if (selectedItemId && editable) {
                     moveItemToTier(selectedItemId, tier.key);
                   }
                 }}
@@ -266,7 +268,7 @@ export default function TierBoard({
                   <div className="w-full py-4 text-center text-xs text-muted-foreground/40 italic select-none">
                     {selectedItemId
                       ? `👉 Tap here to place selected item in ${tier.label}`
-                      : isOwner
+                      : editable
                       ? "Drag items here or tap an item to place in this tier"
                       : "No items in this tier yet"}
                   </div>
@@ -282,7 +284,7 @@ export default function TierBoard({
         onDragOver={handleDragOver}
         onDrop={(e) => handleDrop(e, null)}
         onClick={() => {
-          if (selectedItemId && isOwner) {
+          if (selectedItemId && editable) {
             moveItemToTier(selectedItemId, null);
           }
         }}
@@ -302,7 +304,7 @@ export default function TierBoard({
           <span className="text-[11px] text-muted-foreground/60">
             {selectedItemId
               ? "Tap here to move selected item to Unranked"
-              : isOwner
+              : editable
               ? "Drag or tap an item, then tap any tier to place"
               : ""}
           </span>

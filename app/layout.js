@@ -1,10 +1,10 @@
 import "./globals.css";
 import { ThemeProvider } from "./ThemeProvider";
-import { SegmentsProvider } from "./SegmentsContext";
 import dynamic from "next/dynamic";
 import LazyToaster from "@components/LazyToaster";
 import LayoutShell from "@components/LayoutShell";
 import { LoginPromptProvider } from "./LoginPromptProvider";
+import { PostComposerProvider } from "./PostComposerProvider";
 import ConditionalFooter from "@components/ConditionalFooter";
 import { StatsBatchProvider } from "@components/providers/StatsBatchProvider";
 import { SavedEntitiesProvider } from "@components/providers/SavedEntitiesProvider";
@@ -98,15 +98,15 @@ export default function RootLayout({ children }) {
           enableSystem
           disableTransitionOnChange
         >
-          <SegmentsProvider>
-            <LoginPromptProvider>
+          <LoginPromptProvider>
+            <PostComposerProvider>
               <StatsBatchProvider>
                 <SavedEntitiesProvider>
                   <LayoutShell>{children}</LayoutShell>
                 </SavedEntitiesProvider>
               </StatsBatchProvider>
-            </LoginPromptProvider>
-          </SegmentsProvider>
+            </PostComposerProvider>
+          </LoginPromptProvider>
         </ThemeProvider>
         <ConditionalFooter />
         <GAnalytics />

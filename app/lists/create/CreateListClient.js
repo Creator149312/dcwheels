@@ -1,24 +1,24 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import {
   List,
+  ListOrdered,
   ArrowLeft,
   Loader2,
   Layers,
   Trophy,
-  Check,
-  Save,
   RotateCcw,
   Sparkles,
-  HelpCircle,
-  Hash,
   GitFork,
   ChevronDown,
   Zap,
+  Save,
+  Earth,
+  Lock,
 } from "lucide-react";
 import { getListUrl } from "@utils/UrlHandler";
 import { buildWheelFromList } from "@utils/listToWheelBridge";
@@ -37,6 +37,53 @@ const DEFAULT_TIERS = [
   { key: "D", label: "D", color: "#3B82F6" },
 ];
 
+const TIER_PRESETS = [
+  {
+    id: "classic",
+    name: "Classic (S–D)",
+    tiers: DEFAULT_TIERS,
+  },
+  {
+    id: "verdict",
+    name: "Verdict",
+    tiers: [
+      { key: "MUST", label: "Must Watch", color: "#10B981" },
+      { key: "WORTH", label: "Worth It", color: "#3B82F6" },
+      { key: "SOLID", label: "Solid", color: "#EAB308" },
+      { key: "SKIP", label: "Skip", color: "#EF4444" },
+    ],
+  },
+  {
+    id: "hottake",
+    name: "Hot Take",
+    tiers: [
+      { key: "GOAT", label: "GOAT", color: "#EF4444" },
+      { key: "PEAK", label: "Peak", color: "#F97316" },
+      { key: "GOOD", label: "Good", color: "#EAB308" },
+      { key: "MID", label: "Mid", color: "#10B981" },
+      { key: "OVER", label: "Overrated", color: "#64748B" },
+    ],
+  },
+  {
+    id: "stars",
+    name: "5★ Scale",
+    tiers: [
+      { key: "5S", label: "5★", color: "#EF4444" },
+      { key: "4S", label: "4★", color: "#F97316" },
+      { key: "3S", label: "3★", color: "#EAB308" },
+      { key: "2S", label: "2★", color: "#10B981" },
+      { key: "1S", label: "1★", color: "#3B82F6" },
+    ],
+  },
+];
+
+const LIST_STARTERS = [
+  { label: "Top 10 Anime", name: "Top 10 Anime", format: "standard", presetId: "classic", tags: ["anime"] },
+  { label: "Movie Night Tier List", name: "Movie Night Tier List", format: "tiered", presetId: "verdict", tags: ["movies"] },
+  { label: "Game Tier List", name: "Game Tier List", format: "tiered", presetId: "classic", tags: ["gaming"] },
+  { label: "Hot Take Ranking", name: "Hot Take Ranking", format: "tiered", presetId: "hottake", tags: [] },
+];
+
 export default function CreateListClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -50,7 +97,7 @@ export default function CreateListClient() {
   const [tierConfig, setTierConfig] = useState(DEFAULT_TIERS);
   const [isPublic, setIsPublic] = useState(true);
   const communityParam = searchParams.get("community");
-  const [communityId, setCommunityId] = useState(null);
+  const [communityId, setCommunityId] = useState(undefined);
   const [selectedEntities, setSelectedEntities] = useState([]);
   const [items, setItems] = useState([]);
 
@@ -68,6 +115,12 @@ export default function CreateListClient() {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [forkedFrom, setForkedFrom] = useState(null); // { listId, name, username }
   const [showDetails, setShowDetails] = useState(false);
+  const nameInputRef = useRef(null);
+
+  const suggestionText = useMemo(
+    () => [name, description].filter(Boolean).join(" "),
+    [name, description]
+  );
 
   // 1. Restore from localStorage or from ?remix= query param on mount
   useEffect(() => {
@@ -83,7 +136,8 @@ export default function CreateListClient() {
           if (data?.list) {
             const parent = data.list;
             const ts = Date.now();
-            setName(parent.name || "");
+            const baseName = parent.name || "List";
+            setName(baseName.endsWith("(Remix)") ? baseName : `${baseName} (Remix)`);
             setDescription(parent.description || "");
             if (Array.isArray(parent.tags)) setTags(parent.tags);
             if (["standard", "tiered"].includes(parent.format)) setFormat(parent.format);
@@ -122,7 +176,9 @@ export default function CreateListClient() {
           if (typeof parsed.isPublic === "boolean") {
             setIsPublic(parsed.isPublic);
           }
-          if (parsed.communityId) setCommunityId(String(parsed.communityId));
+          if (parsed.communityId !== undefined) {
+            setCommunityId(parsed.communityId ? String(parsed.communityId) : null);
+          }
           if (Array.isArray(parsed.relatedTopics)) setSelectedEntities(parsed.relatedTopics);
           if (parsed.forkedFrom?.listId) {
             setForkedFrom(parsed.forkedFrom);
@@ -269,7 +325,9 @@ export default function CreateListClient() {
   async function handleSubmit(e) {
     if (e) e.preventDefault();
     if (!name.trim()) {
-      setError("Please provide a name for your list.");
+      setError("Give your list a name to publish.");
+      nameInputRef.current?.focus();
+      nameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
 
@@ -381,7 +439,7 @@ export default function CreateListClient() {
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={!name.trim() || loading}
+            disabled={loading || (!name.trim() && items.length === 0)}
             className="inline-flex items-center gap-2 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white font-bold text-sm rounded-xl transition-all shadow-sm shadow-violet-600/20 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {loading ? (
@@ -451,44 +509,104 @@ export default function CreateListClient() {
       )}
 
       {/* Main Workspace Layout */}
-      <div className="space-y-6">
+      <div className="space-y-5">
         {/* Section 1: List Metadata & Format Settings */}
-        <div className="bg-card border border-border shadow-xs rounded-2xl p-5 md:p-6 space-y-5">
+        <div className="bg-card border border-border shadow-xs rounded-2xl p-4 sm:p-5 space-y-3.5">
           <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-400 rounded-xl">
-                <List size={22} />
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-400 rounded-xl">
+                <List size={18} />
               </div>
-              <div>
-                <h1 className="text-xl md:text-2xl font-black text-foreground">List Builder</h1>
-              </div>
+              <h1 className="text-lg sm:text-xl font-black text-foreground">Create List</h1>
+              {items.length > 0 && (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-violet-50 dark:bg-violet-950/40 text-violet-600 dark:text-violet-400 border border-violet-200 dark:border-violet-800/50">
+                  {items.length} {items.length === 1 ? "Item" : "Items"}
+                </span>
+              )}
             </div>
 
-            {items.length > 0 && (
-              <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-violet-50 dark:bg-violet-950/40 text-violet-600 dark:text-violet-400 border border-violet-200 dark:border-violet-800/50">
-                {items.length} {items.length === 1 ? "Item" : "Items"}
-              </span>
-            )}
+            {/* Prominent 2-Tab Format Switch */}
+            <div
+              role="group"
+              aria-label="List format"
+              className="inline-flex items-center rounded-xl bg-muted/60 p-1 border border-border/60"
+            >
+              <button
+                type="button"
+                onClick={() => setFormat("standard")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                  format === "standard"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <ListOrdered size={13} />
+                <span>Ranked List</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFormat("tiered")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                  format === "tiered"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Trophy size={13} className={format === "tiered" ? "text-amber-500" : ""} />
+                <span>Tier Board</span>
+              </button>
+            </div>
           </div>
 
-          <div className="space-y-4">
+          <div className="space-y-3">
             {/* List Title */}
             <div>
-              <label htmlFor="listName" className="block text-xs font-bold text-foreground mb-1.5">
-                List Name <span className="text-red-500">*</span>
-              </label>
               <input
+                ref={nameInputRef}
                 id="listName"
                 type="text"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Best Sci-Fi Movies of All Time"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all placeholder:text-muted-foreground/60"
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (error) setError("");
+                }}
+                placeholder="Name your list (e.g. Best Sci-Fi Movies of All Time)"
+                aria-label="List Name"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm sm:text-base font-bold focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all placeholder:text-muted-foreground/60 placeholder:font-medium"
                 required
               />
             </div>
 
+            {/* 1-Tap Starter Chips when starting from a blank slate */}
+            {!name.trim() && items.length === 0 && !forkedFrom?.listId && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-muted-foreground mr-0.5">
+                  Try a starter:
+                </span>
+                {LIST_STARTERS.map((starter) => (
+                  <button
+                    key={starter.label}
+                    type="button"
+                    onClick={() => {
+                      setName(starter.name);
+                      setFormat(starter.format);
+                      const matchedPreset = TIER_PRESETS.find((p) => p.id === starter.presetId);
+                      if (matchedPreset) setTierConfig(matchedPreset.tiers);
+                      if (starter.tags.length > 0) {
+                        setTags((prev) => Array.from(new Set([...prev, ...starter.tags])));
+                      }
+                      setError("");
+                    }}
+                    className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-muted/50 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400 border border-border/70 hover:border-violet-500/30 text-muted-foreground transition-colors"
+                  >
+                    + {starter.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <AboutTopicPicker
+              compact
               entities={selectedEntities}
               onEntitiesChange={(nextEntities) => {
                 setSelectedEntities(nextEntities);
@@ -501,14 +619,16 @@ export default function CreateListClient() {
                 }
               }}
               communityId={communityId}
-              onCommunityChange={(id) => setCommunityId(id)}
+              onCommunityChange={setCommunityId}
               tags={tags}
               onTagsChange={setTags}
+              suggestionText={suggestionText}
+              suggestionTags={tags}
               disabled={loading}
             />
 
-            {/* Collapsible Details (Description) */}
-            <div className="pt-0.5">
+            {/* Compact Options Row: Description toggle + Visibility pill */}
+            <div className="flex items-center justify-between flex-wrap gap-2 pt-0.5">
               <button
                 type="button"
                 onClick={() => setShowDetails((prev) => !prev)}
@@ -530,64 +650,81 @@ export default function CreateListClient() {
                 )}
               </button>
 
-              {(showDetails || description.trim()) && (
-                <div className="space-y-3.5 mt-2.5 pt-1 border-t border-border/40 animate-in fade-in slide-in-from-top-1 duration-150">
-                  {/* Description Textarea */}
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label htmlFor="listDesc" className="block text-xs font-bold text-foreground">
-                        Description <span className="text-muted-foreground font-normal">(Optional)</span>
-                      </label>
-                      <span className="text-[11px] text-muted-foreground">
-                        {description.length}/300
-                      </span>
-                    </div>
-                    <textarea
-                      id="listDesc"
-                      rows={3}
-                      maxLength={300}
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder="Add notes, context, or why you ranked these items this way..."
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all resize-y min-h-[80px]"
-                    />
-                  </div>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => setIsPublic((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-border/70 bg-muted/30 hover:bg-muted text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+                title={isPublic ? "Public list (click to make private)" : "Private list (click to make public)"}
+              >
+                {isPublic ? <Earth size={13} /> : <Lock size={13} />}
+                <span>{isPublic ? "Public" : "Private"}</span>
+              </button>
             </div>
-          </div>
 
-          {/* Quick Options Row: Tier List Checkbox & Public Visibility */}
-          <div className="pt-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-border/60">
-            {/* Tier List Checkbox */}
-            <label htmlFor="isTiered" className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                id="isTiered"
-                type="checkbox"
-                checked={format === "tiered"}
-                onChange={(e) => setFormat(e.target.checked ? "tiered" : "standard")}
-                className="h-4 w-4 rounded border-border text-violet-600 focus:ring-violet-500 cursor-pointer"
-              />
-              <div className="flex items-center gap-1.5 text-xs">
-                <Trophy size={14} className="text-amber-500 shrink-0" />
-                <span className="font-bold text-foreground">Tier List Board</span>
+            {(showDetails || description.trim()) && (
+              <div className="space-y-2 pt-2 border-t border-border/40 animate-in fade-in slide-in-from-top-1 duration-150">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="listDesc" className="block text-xs font-bold text-foreground">
+                    Description <span className="text-muted-foreground font-normal">(Optional)</span>
+                  </label>
+                  <span className="text-[11px] text-muted-foreground">
+                    {description.length}/300
+                  </span>
+                </div>
+                <textarea
+                  id="listDesc"
+                  rows={2}
+                  maxLength={300}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Add notes, context, or why you ranked these items this way..."
+                  className="w-full px-3.5 py-2 rounded-xl border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all resize-y min-h-[68px]"
+                />
               </div>
-            </label>
-
-            {/* Visibility Toggle */}
-            <label htmlFor="isPublic" className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                id="isPublic"
-                type="checkbox"
-                checked={isPublic}
-                onChange={(e) => setIsPublic(e.target.checked)}
-                className="h-4 w-4 rounded border-border text-violet-600 focus:ring-violet-500 cursor-pointer"
-              />
-              <span className="text-xs text-foreground font-semibold">
-                Make public
-              </span>
-            </label>
+            )}
           </div>
+
+          {format === "tiered" && (
+            <div className="pt-2 border-t border-border/40 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-muted-foreground mr-1">
+                Tier preset:
+              </span>
+              {TIER_PRESETS.map((preset) => {
+                const isActive =
+                  tierConfig.length === preset.tiers.length &&
+                  tierConfig.every((t, i) => t.key === preset.tiers[i]?.key);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      const prevIndexByKey = new Map(
+                        tierConfig.map((t, idx) => [t.key, idx])
+                      );
+                      setTierConfig(preset.tiers);
+                      setItems((prev) =>
+                        prev.map((it) => {
+                          if (!it.tier) return it;
+                          const oldIdx = prevIndexByKey.get(it.tier);
+                          if (oldIdx === undefined) return it;
+                          const nextTier =
+                            preset.tiers[Math.min(oldIdx, preset.tiers.length - 1)]?.key || null;
+                          return { ...it, tier: nextTier };
+                        })
+                      );
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                      isActive
+                        ? "bg-violet-600 text-white border-violet-600"
+                        : "bg-muted/40 text-muted-foreground border-border hover:text-foreground hover:bg-muted"
+                    }`}
+                  >
+                    {preset.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Section 2: Interactive Item Adder (Omnibox + Bulk + Image) */}
@@ -620,33 +757,14 @@ export default function CreateListClient() {
           />
         </div>
 
-        {/* Bottom Save Action Bar */}
-        <div className="pt-4 flex items-center justify-between border-t border-border">
+        {/* Bottom Return Link */}
+        <div className="pt-3 flex items-center justify-between border-t border-border/60">
           <Link
             href={backUrl}
             className="text-xs text-muted-foreground hover:text-foreground font-semibold"
           >
-            Cancel & Return
+            Cancel &amp; Return
           </Link>
-
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={!name.trim() || loading}
-            className="inline-flex items-center gap-2 px-6 py-2.5 bg-violet-600 hover:bg-violet-700 text-white font-bold text-sm rounded-xl transition-all shadow-md shadow-violet-600/20 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {loading ? (
-              <>
-                <Loader2 size={16} className="animate-spin" />
-                <span>Saving to Account...</span>
-              </>
-            ) : (
-              <>
-                <Save size={16} />
-                <span>Save List ({items.length} {items.length === 1 ? "Item" : "Items"})</span>
-              </>
-            )}
-          </button>
         </div>
       </div>
 
@@ -668,7 +786,7 @@ export default function CreateListClient() {
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={!name.trim() || loading}
+            disabled={loading || (!name.trim() && items.length === 0)}
             className="inline-flex items-center gap-1.5 px-4 py-2 bg-violet-600 hover:bg-violet-700 active:scale-95 text-white font-bold text-xs rounded-xl transition-all shadow-sm shadow-violet-600/25 disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
           >
             {loading ? (

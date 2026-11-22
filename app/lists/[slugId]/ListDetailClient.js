@@ -4,11 +4,14 @@ import { useState, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import toast from "react-hot-toast";
-import { Trash2, Pencil, Zap, X, Image as ImageIcon, Eye, EyeOff, ArrowUpDown, Loader2, Plus, Layers, ListOrdered, Trophy, GitFork } from "lucide-react";
+import { Trash2, Pencil, Zap, X, Image as ImageIcon, Eye, EyeOff, ArrowUpDown, Loader2, Plus, Layers, ListOrdered, Trophy, GitFork, Share2, RotateCcw } from "lucide-react";
 import dynamic from "next/dynamic";
 import RemixButton from "@components/RemixButton";
+import { usePostComposer } from "@app/PostComposerProvider";
+import { useLoginPrompt } from "@app/LoginPromptProvider";
 import { getListUrl } from "@utils/UrlHandler";
 import { buildWheelFromList } from "@utils/listToWheelBridge";
+import { renderTierBoardSnapshot } from "@utils/tierBoardSnapshot";
 
 import AddItemPanel from "./components/AddItemPanel";
 import ListItems from "./components/ListItems";
@@ -32,7 +35,10 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const isContentMode = searchParams.get("mode") === "content";
+  const isInitialRemix = searchParams.get("mode") === "remix";
   const { data: session, status } = useSession();
+  const openPostComposer = usePostComposer();
+  const openLoginPrompt = useLoginPrompt();
 
   const [list, setList] = useState(initialList);
   // System list if isSystem flag is true or a systemKey is set (covers SYS_SAVED and legacy lists)
@@ -41,10 +47,16 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [commentCount, setCommentCount] = useState(initialList?.commentCount || 0);
 
+  // In-place Tier Remix sandbox state (lets any visitor tweak & post their own ranking in 10s)
+  const [isTierRemixMode, setIsTierRemixMode] = useState(isInitialRemix);
+  const [remixItems, setRemixItems] = useState(() => (initialList?.items || []).map((it) => ({ ...it })));
+  const [isGeneratingTierPost, setIsGeneratingTierPost] = useState(false);
+
   // Visibility state (sort order is a local UI preference only)
   const [sortBy, setSortBy] = useState("custom");
   const [isPublic, setIsPublic] = useState(initialList?.isPublic ?? true);
   const [activeFormat, setActiveFormat] = useState(() => {
+    if (isInitialRemix) return "tiered";
     const viewParam = searchParams.get("view");
     if (viewParam && ["standard", "ranked", "tiered"].includes(viewParam)) {
       return viewParam;
@@ -573,6 +585,58 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
       ? firstItem.wordData
       : null;
 
+  const startTierRemix = () => {
+    setRemixItems((list.items || []).map((it) => ({ ...it })));
+    setActiveFormat("tiered");
+    setIsTierRemixMode(true);
+  };
+
+  const resetRemixTiers = () => {
+    setRemixItems((prev) => prev.map((it) => ({ ...it, tier: null })));
+  };
+
+  const handlePostTierRanking = async () => {
+    if (!session?.user) {
+      openLoginPrompt();
+      return;
+    }
+    const itemsToRender = isTierRemixMode && !isOwner ? remixItems : list.items || [];
+    const hasTieredItem = itemsToRender.some((it) => Boolean(it.tier));
+    if (!hasTieredItem) {
+      toast.error("Place at least one item into a tier before posting!");
+      return;
+    }
+
+    setIsGeneratingTierPost(true);
+    try {
+      const snapshotDataUrl = await renderTierBoardSnapshot({
+        title: list.name,
+        tiers: list.tierConfig,
+        items: itemsToRender,
+      });
+      const alreadyMentionsRank = /\b(tier|rank|ranked|ranking)\b/i.test(list.name || "");
+      const defaultCaption = alreadyMentionsRank
+        ? `My take on ${list.name} — what would you change?`
+        : `My version of ${list.name} ranked — what would you change?`;
+      openPostComposer({
+        initialText: defaultCaption,
+        initialImageDataUrl: snapshotDataUrl,
+        contentRef: {
+          type: "list",
+          externalId: String(listId),
+          slug: list.slug || "",
+          title: list.name,
+          image: coverImage || "",
+        },
+      });
+    } catch (err) {
+      console.error("Failed to generate tier snapshot:", err);
+      toast.error("Couldn't generate tier list image. Please try again.");
+    } finally {
+      setIsGeneratingTierPost(false);
+    }
+  };
+
   return (
     <div className={`relative max-w-4xl mx-auto ${initialList?.systemKey === "SYS_SAVED" ? "" : "px-2 py-2 sm:px-4 sm:py-4 md:px-6 md:py-6"}`}>
 
@@ -852,13 +916,85 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
 
       {/* ✅ Render Items by Selected Format */}
       {activeFormat === "tiered" && !isSystemList ? (
-        <TierBoard
-          list={list}
-          isOwner={isOwner}
-          onReorder={handleItemsReorder}
-          onSpinTier={spinList}
-          deleteItem={deleteItem}
-        />
+        <div className="space-y-4">
+          {/* Tier Action / Remix Bar */}
+          {list.items?.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-border/70 bg-muted/30 px-3.5 py-2.5">
+              {isTierRemixMode && !isOwner ? (
+                <>
+                  <p className="text-xs sm:text-sm font-medium text-foreground">
+                    <span className="font-bold text-primary">Your Version:</span> Drag or tap items to rearrange, then post your take.
+                  </p>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={resetRemixTiers}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+                    >
+                      <RotateCcw size={13} />
+                      <span>Reset All</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handlePostTierRanking}
+                      disabled={isGeneratingTierPost}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-60 text-primary-foreground text-xs font-bold shadow-xs transition-all active:scale-95"
+                    >
+                      {isGeneratingTierPost ? (
+                        <Loader2 size={13} className="animate-spin" />
+                      ) : (
+                        <Share2 size={13} />
+                      )}
+                      <span>Post My Ranking</span>
+                    </button>
+                  </div>
+                </>
+              ) : isOwner ? (
+                <>
+                  <p className="text-xs sm:text-sm text-muted-foreground">
+                    Share your tier list to the feed so others can debate or rank it their way.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handlePostTierRanking}
+                    disabled={isGeneratingTierPost}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-60 text-primary-foreground text-xs font-bold shadow-xs transition-all active:scale-95 shrink-0"
+                  >
+                    {isGeneratingTierPost ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <Share2 size={13} />
+                    )}
+                    <span>Post My Ranking</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs sm:text-sm text-muted-foreground">
+                    Disagree with this ranking? Move items into your own order and post your version.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={startTierRemix}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold shadow-xs transition-all active:scale-95 shrink-0"
+                  >
+                    <Trophy size={13} />
+                    <span>Rank Your Way</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
+          <TierBoard
+            list={isTierRemixMode && !isOwner ? { ...list, items: remixItems } : list}
+            isOwner={isOwner}
+            canEdit={isOwner || isTierRemixMode}
+            onReorder={isTierRemixMode && !isOwner ? setRemixItems : handleItemsReorder}
+            onSpinTier={spinList}
+            deleteItem={deleteItem}
+          />
+        </div>
       ) : (
         <ListItems
           list={list}

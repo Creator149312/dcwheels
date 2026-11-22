@@ -1,15 +1,13 @@
 "use client";
 
-import { useMemo, useState, useRef, useEffect } from "react";
+import { useMemo, useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
+import { useLoginPrompt } from "@app/LoginPromptProvider";
+import { usePostComposer } from "@app/PostComposerProvider";
 import {
   Home,
-  Film,
-  Gamepad2,
-  Wind,
-  User,
   Disc3,
   BookMarked,
   Bookmark,
@@ -22,9 +20,41 @@ import {
 
 export default function LeftSidebar({ isOpen, onClose }) {
   const pathname = usePathname();
-  const { data: session } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
+  const openLoginPrompt = useLoginPrompt();
+  const openPostComposer = usePostComposer();
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [followedCommunities, setFollowedCommunities] = useState([]);
   const createMenuRef = useRef(null);
+
+  const loadFollowedCommunities = useCallback(() => {
+    if (sessionStatus !== "authenticated") {
+      setFollowedCommunities([]);
+      return;
+    }
+    fetch("/api/communities?followed=1")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.communities)) {
+          setFollowedCommunities(data.communities.slice(0, 8));
+        }
+      })
+      .catch(() => {});
+  }, [sessionStatus]);
+
+  useEffect(() => {
+    loadFollowedCommunities();
+  }, [loadFollowedCommunities]);
+
+  useEffect(() => {
+    const handleFollowChange = (e) => {
+      if (e.detail?.entityType === "community") {
+        loadFollowedCommunities();
+      }
+    };
+    window.addEventListener("spinpapa:followChanged", handleFollowChange);
+    return () => window.removeEventListener("spinpapa:followChanged", handleFollowChange);
+  }, [loadFollowedCommunities]);
 
   const username = session?.user?.username || session?.user?.name;
   const savedUrl = username ? `/u/${encodeURIComponent(username.toLowerCase())}/saved` : "/login";
@@ -51,19 +81,14 @@ export default function LeftSidebar({ isOpen, onClose }) {
         label: "DISCOVER",
         items: [
           { href: "/", label: "Home", icon: Home },
-          { href: "/communities", label: "Communities", icon: Users },
-          { href: "/movie", label: "Movies", icon: Film },
-          { href: "/game", label: "Games", icon: Gamepad2 },
-          { href: "/anime", label: "Anime", icon: Wind },
-          { href: "/character", label: "Characters", icon: User },
+          { href: "/lists", label: "Lists", icon: BookMarked },
+          { href: savedUrl, label: "Saved", icon: Bookmark },
         ],
       },
       {
-        label: "FORMATS",
+        label: "TOOLS",
         items: [
           { href: "/wheels", label: "Wheels", icon: Disc3 },
-          { href: "/lists", label: "Lists", icon: BookMarked },
-          { href: savedUrl, label: "Saved", icon: Bookmark },
         ],
       },
     ],
@@ -115,32 +140,98 @@ export default function LeftSidebar({ isOpen, onClose }) {
               </ul>
             </div>
           ))}
+
+          {/* Threads-style Communities section: Explore link + followed communities */}
+          <div className="pt-2 border-t border-border/50">
+            <div className="hidden xl:flex items-center justify-between px-3 mb-1.5">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-muted-foreground/70">
+                Communities
+              </span>
+              <Link
+                href="/communities"
+                className="text-[11px] font-semibold text-muted-foreground hover:text-primary transition-colors"
+              >
+                Explore
+              </Link>
+            </div>
+
+            {/* Compact rail icon (md–lg) */}
+            <Link
+              href="/communities"
+              title="Communities"
+              className={`xl:hidden flex items-center justify-center py-2.5 px-2.5 rounded-xl transition-all ${
+                isItemActive("/communities")
+                  ? "bg-primary/10 text-primary font-bold shadow-2xs"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground font-semibold"
+              }`}
+            >
+              <Users size={20} className="shrink-0" />
+            </Link>
+
+            {followedCommunities.length > 0 ? (
+              <ul className="hidden xl:block space-y-0.5">
+                {followedCommunities.map((community) => {
+                  const href = `/communities/${community.slug}`;
+                  const active = isItemActive(href);
+                  return (
+                    <li key={community.id}>
+                      <Link
+                        href={href}
+                        title={community.name}
+                        className={`flex items-center gap-3 py-2 px-3.5 rounded-xl transition-all ${
+                          active
+                            ? "bg-primary/10 text-primary font-bold shadow-2xs"
+                            : "text-muted-foreground hover:bg-muted hover:text-foreground font-semibold"
+                        }`}
+                      >
+                        <span className="w-5 h-5 rounded-md bg-primary/10 text-primary text-[11px] font-bold flex items-center justify-center shrink-0">
+                          {community.name.charAt(0).toUpperCase()}
+                        </span>
+                        <span className="text-sm leading-none truncate">
+                          {community.name}
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <Link
+                href="/communities"
+                className={`hidden xl:flex items-center gap-3 py-2 px-3.5 rounded-xl transition-all ${
+                  isItemActive("/communities")
+                    ? "bg-primary/10 text-primary font-bold shadow-2xs"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground font-semibold"
+                }`}
+              >
+                <Users size={18} className="shrink-0" />
+                <span className="text-sm leading-none truncate">Explore communities</span>
+              </Link>
+            )}
+          </div>
         </div>
 
         {/* Create Action Button & Sleek Flyout Menu */}
         <div className="pt-3 border-t border-border/40 relative" ref={createMenuRef}>
           {createMenuOpen && (
             <div className="absolute bottom-full mb-2 left-0 w-48 xl:w-full bg-card border border-border shadow-xl rounded-2xl p-1.5 z-50 flex flex-col gap-0.5 animate-in fade-in slide-in-from-bottom-2 duration-150">
-              <Link
-                href="/posts/create"
-                onClick={() => setCreateMenuOpen(false)}
-                className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-muted text-sm font-semibold text-foreground transition-colors"
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateMenuOpen(false);
+                  if (!session) {
+                    openLoginPrompt();
+                    return;
+                  }
+                  openPostComposer();
+                }}
+                className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-muted text-sm font-semibold text-foreground transition-colors w-full text-left"
               >
                 <div className="w-7 h-7 rounded-lg bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
                   <MessageCircle size={16} />
                 </div>
                 <span>Post</span>
-              </Link>
-              <Link
-                href="/wheels/create"
-                onClick={() => setCreateMenuOpen(false)}
-                className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-muted text-sm font-semibold text-foreground transition-colors"
-              >
-                <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                  <Disc3 size={16} />
-                </div>
-                <span>Wheel</span>
-              </Link>
+              </button>
               <Link
                 href="/lists/create"
                 onClick={() => setCreateMenuOpen(false)}
@@ -149,7 +240,17 @@ export default function LeftSidebar({ isOpen, onClose }) {
                 <div className="w-7 h-7 rounded-lg bg-violet-500/10 text-violet-500 flex items-center justify-center shrink-0">
                   <List size={16} />
                 </div>
-                <span>List</span>
+                <span>List / Tier List</span>
+              </Link>
+              <Link
+                href="/wheels/create"
+                onClick={() => setCreateMenuOpen(false)}
+                className="flex items-center gap-3 px-3.5 py-2 rounded-xl hover:bg-muted text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                  <Disc3 size={15} />
+                </div>
+                <span>Wheel</span>
               </Link>
             </div>
           )}
@@ -234,6 +335,60 @@ export default function LeftSidebar({ isOpen, onClose }) {
               </ul>
             </div>
           ))}
+
+          <div className="pt-2 border-t border-border/50">
+            <div className="flex items-center justify-between px-3 mb-1">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground">
+                Communities
+              </span>
+              <Link
+                href="/communities"
+                onClick={onClose}
+                className="text-xs font-semibold text-muted-foreground hover:text-primary transition-colors"
+              >
+                Explore
+              </Link>
+            </div>
+            {followedCommunities.length > 0 ? (
+              <ul className="space-y-0.5">
+                {followedCommunities.map((community) => {
+                  const href = `/communities/${community.slug}`;
+                  const active = isItemActive(href);
+                  return (
+                    <li key={community.id}>
+                      <Link
+                        href={href}
+                        onClick={onClose}
+                        className={`flex items-center gap-3 px-3 py-2 rounded-xl transition-colors text-sm ${
+                          active
+                            ? "bg-primary/10 text-primary font-bold"
+                            : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                        }`}
+                      >
+                        <span className="w-5 h-5 rounded-md bg-primary/10 text-primary text-[11px] font-bold flex items-center justify-center shrink-0">
+                          {community.name.charAt(0).toUpperCase()}
+                        </span>
+                        <span className="truncate">{community.name}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <Link
+                href="/communities"
+                onClick={onClose}
+                className={`flex items-center gap-3 px-3 py-2 rounded-xl transition-colors text-sm ${
+                  isItemActive("/communities")
+                    ? "bg-primary/10 text-primary font-bold"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                <Users size={18} />
+                <span>Explore communities</span>
+              </Link>
+            )}
+          </div>
         </nav>
       </aside>
     </>

@@ -8,9 +8,14 @@ import { cleanupBlobAssets } from "@lib/blob-cleanup";
 import { validateContentSafety } from "@lib/contentSafety";
 import { updateTagCounts } from "@lib/tagUpdateHelper";
 import { resolveActivityCommunityId } from "@lib/activityCommunity";
+import {
+  validatePollOptions,
+  normalizeImageVariants,
+  normalizePostEntities,
+} from "@lib/postValidation";
 
 const POST_API_PROJECTION =
-  "userId content hasTruncation authorName authorHandle authorImage title image imageVariants ogMeta quotedPost contentRef entities communityId hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount tags sourceUrl expiresAt";
+  "userId content hasTruncation authorName authorHandle authorImage title image imageVariants ogMeta quotedPost contentRef entities communityId hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount quoteCount shareCount tags sourceUrl expiresAt";
 
 /**
  * GET /api/post/[id]
@@ -42,6 +47,21 @@ export async function GET(req, { params }) {
         const status = post.isDeleted || isExpired ? 410 : 403;
         const message = post.isDeleted ? "Post has been deleted" : isExpired ? "Post has expired" : "Post is not available";
         return NextResponse.json({ message }, { status });
+      }
+    }
+
+    if (post.quotedPost?.postId) {
+      const quotedLive = await Post.exists({
+        _id: post.quotedPost.postId,
+        isDeleted: { $ne: true },
+        shadowBanned: { $ne: true },
+        isPublic: { $ne: false },
+      });
+      if (!quotedLive) {
+        post.quotedPost = {
+          postId: String(post.quotedPost.postId),
+          unavailable: true,
+        };
       }
     }
 
@@ -78,7 +98,7 @@ export async function PATCH(req, { params }) {
 
     const post = await Post.findById(id)
       .setOptions({ includeExpired: true })
-      .select("userId authorName isDeleted isPublic shadowBanned tags communityId");
+      .select("userId authorName isDeleted isPublic shadowBanned tags communityId hasPoll image pollOptions contentRef entities");
 
     if (!post) {
       return NextResponse.json({ message: "Post not found" }, { status: 404 });
@@ -127,90 +147,89 @@ export async function PATCH(req, { params }) {
       }
     }
 
-    // Validate poll
-    if (hasPoll !== undefined) {
-      if (hasPoll && image) {
-        return NextResponse.json(
-          { message: "Posts cannot have both image and poll" },
-          { status: 400 }
-        );
-      }
+    // Validate poll & image mutual exclusivity against merged state
+    const nextHasPoll = hasPoll !== undefined ? Boolean(hasPoll) : Boolean(post.hasPoll);
+    const nextImage = image !== undefined ? image : post.image;
+    if (nextHasPoll && nextImage) {
+      return NextResponse.json(
+        { message: "Posts cannot have both image and poll" },
+        { status: 400 }
+      );
+    }
 
-      if (hasPoll && pollOptions) {
-        const activeOptions = pollOptions.filter((o) => o.text?.trim());
-        if (activeOptions.length < 2 || activeOptions.length > 6) {
+    if (hasPoll !== undefined && hasPoll && pollOptions) {
+      const activeOptions = pollOptions.filter((o) => o.text?.trim());
+      const pollError = validatePollOptions(activeOptions);
+      if (pollError) {
+        return NextResponse.json({ message: pollError }, { status: 400 });
+      }
+    }
+
+    // Protect active poll votes: prevent removing/deleting options once votes exist
+    const existingPollOptions = Array.isArray(post.pollOptions) ? post.pollOptions : [];
+    const existingVoteTotal = existingPollOptions.reduce(
+      (sum, o) => sum + (Number(o.voteCount) || 0),
+      0
+    );
+    if (existingVoteTotal > 0 && hasPoll === false) {
+      return NextResponse.json(
+        { message: "Cannot remove a poll after votes have been cast." },
+        { status: 409 }
+      );
+    }
+
+    // Apply updates directly onto the Mongoose document so pre/post-save hooks run
+    if (content !== undefined) post.content = content.trim();
+    if (image !== undefined) post.image = image || null;
+    if (imageVariants !== undefined) {
+      post.imageVariants = normalizeImageVariants(imageVariants, image);
+    }
+    if (hasPoll !== undefined) post.hasPoll = hasPoll;
+    if (pollOptions !== undefined && hasPoll !== false) {
+      if (hasPoll) {
+        const existingById = new Map(
+          existingPollOptions.map((o) => [String(o._id), o])
+        );
+        const filtered = pollOptions.filter((o) => o.text?.trim());
+        const nextOptions = filtered.map((opt, idx) => {
+          const optId = opt._id || opt.id;
+          const matched =
+            (optId && existingById.get(String(optId))) ||
+            existingPollOptions[idx] ||
+            null;
+          return {
+            ...(matched?._id ? { _id: matched._id } : {}),
+            text: opt.text?.trim() || "",
+            image: opt.image || null,
+            imageVariants: opt.imageVariants
+              ? {
+                  sm: opt.imageVariants.sm || opt.image || null,
+                  md: opt.imageVariants.md || opt.image || null,
+                }
+              : null,
+            voteCount: matched ? Number(matched.voteCount) || 0 : 0,
+          };
+        });
+
+        if (existingVoteTotal > 0 && nextOptions.length < existingPollOptions.length) {
           return NextResponse.json(
-            { message: "Poll must have 2-6 options" },
-            { status: 400 }
+            { message: "Cannot remove poll options after votes have been cast." },
+            { status: 409 }
           );
         }
-        for (const opt of activeOptions) {
-          if (opt.text?.length > 65) {
-            return NextResponse.json(
-              { message: "Each poll option must be 65 characters or less" },
-              { status: 400 }
-            );
-          }
-          if (opt.image && typeof opt.image !== "string") {
-            return NextResponse.json(
-              { message: "Poll option image must be a valid URL" },
-              { status: 400 }
-            );
-          }
-        }
+        post.pollOptions = nextOptions;
+      } else {
+        post.pollOptions = [];
       }
     }
-
-    // Build update object
-    const updateData = {};
-    if (content !== undefined) updateData.content = content.trim();
-    if (image !== undefined) updateData.image = image || null;
-    if (imageVariants !== undefined) {
-      updateData.imageVariants = imageVariants
-        ? {
-            sm: imageVariants.sm || image || null,
-            md: imageVariants.md || image || null,
-            lg: imageVariants.lg || image || null,
-          }
-        : null;
-    }
-    if (hasPoll !== undefined) updateData.hasPoll = hasPoll;
-    if (pollOptions !== undefined && hasPoll !== false) {
-      updateData.pollOptions = hasPoll
-        ? pollOptions
-            .filter((o) => o.text?.trim())
-            .map((opt) => ({
-              text: opt.text?.trim() || "",
-              image: opt.image || null,
-              imageVariants: opt.imageVariants
-                ? {
-                    sm: opt.imageVariants.sm || opt.image || null,
-                    md: opt.imageVariants.md || opt.image || null,
-                  }
-                : null,
-              voteCount: opt.voteCount || 0,
-            }))
-        : [];
-    }
-    if (tags !== undefined) updateData.tags = tags;
-    if (communityResult.communityId !== undefined) updateData.communityId = communityResult.communityId;
+    if (tags !== undefined) post.tags = tags;
+    if (communityResult.communityId !== undefined) post.communityId = communityResult.communityId;
     if (entities !== undefined) {
-      updateData.entities = Array.isArray(entities)
-        ? entities.slice(0, 3).map((e) => ({
-            type: e.type || "",
-            externalId: e.externalId ? String(e.externalId) : "",
-            slug: e.slug || "",
-            title: e.title || "",
-            image: e.image || null,
-            segmentCount: Number(e.segmentCount) || 0,
-          }))
-        : [];
-      if (updateData.entities.length > 0) {
-        updateData.contentRef = updateData.entities[0];
-      }
+      post.entities = normalizePostEntities(entities);
+      post.contentRef = post.entities.length > 0 ? post.entities[0] : null;
     } else if (contentRef !== undefined) {
-      updateData.contentRef = contentRef || null;
-      if (contentRef) updateData.entities = [contentRef];
+      post.contentRef = contentRef || null;
+      post.entities = contentRef ? [contentRef] : [];
     }
     if (isPublic !== undefined) {
       // 🛡️ SEO & Social Permanence Policy (One-way publish door):
@@ -222,24 +241,11 @@ export async function PATCH(req, { params }) {
           { status: 409 }
         );
       }
-      updateData.isPublic = isPublic;
+      post.isPublic = isPublic;
     }
-    if (ogMeta !== undefined) updateData.ogMeta = ogMeta || null;
+    if (ogMeta !== undefined) post.ogMeta = ogMeta || null;
 
-    await Post.updateOne({ _id: id }, { $set: updateData });
-
-    // Asynchronously synchronize tag discovery counts if tags or visibility changed
-    if (tags !== undefined) {
-      const isLive = (updateData.isPublic ?? post.isPublic) && !post.isDeleted && !post.shadowBanned;
-      if (isLive) {
-        const oldTags = post.tags || [];
-        const newTags = Array.isArray(tags) ? tags : [];
-        const added = newTags.filter((t) => !oldTags.includes(t));
-        const removed = oldTags.filter((t) => !newTags.includes(t));
-        if (added.length > 0) updateTagCounts(added, 1, "askCount").catch(() => {});
-        if (removed.length > 0) updateTagCounts(removed, -1, "askCount").catch(() => {});
-      }
-    }
+    await post.save();
 
     revalidateTag(`profile-${post.userId}`);
     revalidatePath(`/posts/${id}`);
@@ -263,7 +269,7 @@ export async function DELETE(req, { params }) {
 
     const post = await Post.findById(id)
       .setOptions({ includeExpired: true })
-      .select("userId authorName isDeleted isPublic shadowBanned hasPoll image tags")
+      .select("userId authorName isDeleted isPublic shadowBanned hasPoll image tags quotedPost")
       .lean();
 
     if (!post) {
@@ -286,6 +292,12 @@ export async function DELETE(req, { params }) {
     const wasLive = post.isPublic !== false && !post.isDeleted && !post.shadowBanned;
     if (wasLive && Array.isArray(post.tags) && post.tags.length > 0) {
       updateTagCounts(post.tags, -1, "askCount").catch(() => {});
+    }
+    if (wasLive && post.quotedPost?.postId) {
+      Post.updateOne(
+        { _id: post.quotedPost.postId, quoteCount: { $gt: 0 } },
+        { $inc: { quoteCount: -1 } }
+      ).catch(() => {});
     }
 
     revalidateTag(`profile-${post.userId}`);

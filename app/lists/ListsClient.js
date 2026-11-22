@@ -61,8 +61,8 @@ export default function ListsClient({ initialLists, initialNextCursor = null, in
           <EmptyState
             icon={BookMarked}
             title="No lists yet"
-            description="Create a list to start collecting items you can spin into decisions."
-            action={{ label: "Browse wheels", href: "/wheels" }}
+            description="Create a list to collect items you can rank, tier, or spin into decisions."
+            action={{ label: "Create a list", href: "/lists/create" }}
           />
         </div>
       )}
@@ -71,15 +71,26 @@ export default function ListsClient({ initialLists, initialNextCursor = null, in
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 md:gap-4">
         {lists.map((list) => {
           const cover = getCoverImage(list);
+          const formatBadge =
+            list.format === "tiered"
+              ? "Tier List"
+              : list.format === "ranked"
+              ? "Ranked"
+              : null;
 
           return (
             <Link
               key={list.id}
               href={getListUrl(list)}
-              className="block bg-card border border-border shadow-sm rounded-lg overflow-hidden hover:shadow-md transition"
+              className="group block bg-card border border-border shadow-sm rounded-lg overflow-hidden hover:shadow-md transition"
             >
               {/* ✅ Cover Image */}
-              <div className="w-full h-32 md:h-40 bg-muted flex items-center justify-center overflow-hidden border-b border-border/50">
+              <div className="relative w-full h-32 md:h-40 bg-muted flex items-center justify-center overflow-hidden border-b border-border/50">
+                {formatBadge && (
+                  <span className="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-black/70 text-white backdrop-blur-xs">
+                    {formatBadge}
+                  </span>
+                )}
                 {cover ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img

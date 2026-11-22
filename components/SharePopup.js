@@ -1,29 +1,54 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
-import { Share2, Mail, X, Link, QrCode, Download, Copy, Check } from "lucide-react";
+import { Share2, Send, Mail, X, Link, QrCode, Download, Copy, Check } from "lucide-react";
 import { FacebookIcon, TwitterIcon, LinkedInIcon, WhatsAppIcon, TelegramIcon } from "@components/BrandIcons";
 import { renderQRToCanvas, downloadQRCode } from "@utils/qrCode";
 import toast from "react-hot-toast";
 
+function formatShareCount(n) {
+  if (!n || n <= 0) return "";
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
+  return String(n);
+}
+
 export default function SharePopup({
   platforms = ["facebook", "twitter", "linkedin", "whatsapp", "telegram", "email"],
   variant = "simple",
+  tone = "default",
   url: urlProp,
   activityType = null,
   activityId = null,
+  initialShareCount = 0,
 }) {
   const [showPopup, setShowPopup] = useState(false);
   const [activeTab, setActiveTab] = useState("links"); // "links" | "qr"
   const [url, setUrl] = useState("");
   const [copied, setCopied] = useState(false);
+  const [shareCount, setShareCount] = useState(initialShareCount || 0);
+  const hasRecordedShareRef = useRef(false);
   const qrCanvasRef = useRef(null);
 
+  useEffect(() => {
+    setShareCount(initialShareCount || 0);
+    hasRecordedShareRef.current = false;
+  }, [activityId, initialShareCount]);
+
   const recordShareIntent = () => {
-    if (!activityType || !activityId) return;
+    if (!activityType || !activityId || hasRecordedShareRef.current) return;
+    hasRecordedShareRef.current = true;
+    setShareCount((prev) => prev + 1);
     fetch(`/api/activity/${activityType}/${encodeURIComponent(activityId)}/share`, {
       method: "POST",
       keepalive: true,
-    }).catch(() => {});
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data.shareCount === "number") {
+          setShareCount(data.shareCount);
+        }
+      })
+      .catch(() => {});
   };
 
   useEffect(() => {
@@ -112,16 +137,27 @@ export default function SharePopup({
   };
 
   // ✅ Conditional button styling
-  const buttonClass =
-    variant === "buttoned"
+  const isFlat = variant === "flat";
+  const buttonClass = isFlat
+    ? `relative inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-2.5 rounded-full text-sm font-medium transition leading-none active:scale-95 touch-manipulation cursor-pointer ${
+        tone === "dark"
+          ? "text-white/80 hover:text-white hover:bg-white/10"
+          : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+      }`
+    : variant === "buttoned"
       ? "relative flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border border-border bg-muted/60 hover:bg-muted text-foreground text-sm font-medium transition leading-none shadow-xs min-h-[34px] sm:min-h-[36px] md:h-9 active:scale-95 touch-manipulation cursor-pointer"
       : "flex items-center gap-2 w-full text-left px-4 py-2 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer";
 
   return (
     <div className="relative">
       {/* Trigger Button */}
-      <button onClick={togglePopup} className={buttonClass} aria-label="Share">
-        <Share2 size={15} />
+      <button onClick={togglePopup} className={buttonClass} aria-label="Share" title="Share">
+        {isFlat ? <Send size={19} strokeWidth={1.8} /> : <Share2 size={15} />}
+        {isFlat && shareCount > 0 && (
+          <span className="text-[13px] font-semibold tabular-nums">
+            {formatShareCount(shareCount)}
+          </span>
+        )}
       </button>
 
       {/* Popup */}

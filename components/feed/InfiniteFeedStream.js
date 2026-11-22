@@ -18,10 +18,17 @@ const AdsUnit = dynamic(() => import("@components/ads/AdsUnit"), {
   loading: () => <div className="w-full my-2 sm:my-6" style={{ minHeight: 250 }} />,
 });
 
+const EntityQuickViewSheet = dynamic(
+  () => import("@components/feed/EntityQuickViewSheet"),
+  { ssr: false }
+);
+
+const PREVIEWABLE_ENTITY_TYPES = new Set(["anime", "movie", "game", "character"]);
+
 const FEED_LAYOUT = { adInterval: 6, wheelCadence: 4, listPosition: 2, topicPosition: 5 };
 const EMPTY_RELATED = [];
 
-function RelatedTopicCard({ related }) {
+function RelatedTopicCard({ related, onPreview }) {
   const relatedTitle =
     related.title?.default ||
     related.title?.english ||
@@ -29,10 +36,28 @@ function RelatedTopicCard({ related }) {
     related.title?.localized ||
     related.title?.original ||
     "Untitled";
+  const href = `/${related.type}/${related.slug}`;
+  const canPreview = Boolean(
+    onPreview && PREVIEWABLE_ENTITY_TYPES.has(String(related.type || "").toLowerCase())
+  );
 
   return (
     <a
-      href={`/${related.type}/${related.slug}`}
+      href={href}
+      onClick={(e) => {
+        if (!canPreview) return;
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        onPreview({
+          type: related.type,
+          slug: related.slug,
+          entityId: String(related._id || ""),
+          title: relatedTitle,
+          image: related.cover || null,
+          href,
+          isTopicPageId: true,
+        });
+      }}
       className="flex-shrink-0 w-28 sm:w-32 bg-background hover:bg-accent/40 border border-border/40 rounded-xl overflow-hidden transition-all duration-200 hover:scale-[1.03] group flex flex-col shadow-sm"
     >
       <div className="relative aspect-[3/4] bg-muted overflow-hidden flex-shrink-0">
@@ -64,6 +89,7 @@ function RelatedTopicCard({ related }) {
 function RelatedTopicCarousel({ title = "Recommended for You", relatedPages = [] }) {
   const scrollRef = useRef(null);
   const [arrows, setArrows] = useState({ left: false, right: true });
+  const [previewEntity, setPreviewEntity] = useState(null);
 
   const updateArrows = () => {
     if (!scrollRef.current) return;
@@ -133,7 +159,7 @@ function RelatedTopicCarousel({ title = "Recommended for You", relatedPages = []
         >
           {relatedPages.slice(0, 10).map((related) => (
             <div key={String(related._id)} className="snap-start flex-shrink-0">
-              <RelatedTopicCard related={related} />
+              <RelatedTopicCard related={related} onPreview={setPreviewEntity} />
             </div>
           ))}
         </div>
@@ -149,6 +175,13 @@ function RelatedTopicCarousel({ title = "Recommended for You", relatedPages = []
           </button>
         )}
       </div>
+
+      {previewEntity && (
+        <EntityQuickViewSheet
+          entity={previewEntity}
+          onClose={() => setPreviewEntity(null)}
+        />
+      )}
     </div>
   );
 }
@@ -235,7 +268,7 @@ export default function InfiniteFeedStream({
     setStableItems(prev => [...prev, ...batch]);
   }, [items, type]);
 
-  // Listen for instant client-side post creation events to prepend to the live feed
+  // Listen for instant / optimistic client-side post creation events
   useEffect(() => {
     const handleNewPost = (e) => {
       const newPost = e.detail;
@@ -249,14 +282,47 @@ export default function InfiniteFeedStream({
         docType: "post",
         likeCount: 0,
         commentCount: 0,
-        createdAt: new Date().toISOString(),
+        createdAt: newPost.createdAt || new Date().toISOString(),
       };
 
       setStableItems(prev => [formattedPost, ...prev]);
     };
 
+    const handlePostConfirmed = (e) => {
+      const { tempId, realPost } = e.detail || {};
+      if (!tempId || !realPost?._id) return;
+      processedIdsRef.current.delete(tempId);
+      processedIdsRef.current.add(realPost._id);
+      setStableItems((prev) =>
+        prev.map((item) =>
+          (item._id || item.id) === tempId
+            ? {
+                ...item,
+                ...realPost,
+                _id: realPost._id,
+                id: realPost._id,
+                isOptimistic: false,
+              }
+            : item
+        )
+      );
+    };
+
+    const handlePostFailed = (e) => {
+      const { tempId } = e.detail || {};
+      if (!tempId) return;
+      processedIdsRef.current.delete(tempId);
+      setStableItems((prev) => prev.filter((item) => (item._id || item.id) !== tempId));
+    };
+
     window.addEventListener("spinpapa:postCreated", handleNewPost);
-    return () => window.removeEventListener("spinpapa:postCreated", handleNewPost);
+    window.addEventListener("spinpapa:postConfirmed", handlePostConfirmed);
+    window.addEventListener("spinpapa:postFailed", handlePostFailed);
+    return () => {
+      window.removeEventListener("spinpapa:postCreated", handleNewPost);
+      window.removeEventListener("spinpapa:postConfirmed", handlePostConfirmed);
+      window.removeEventListener("spinpapa:postFailed", handlePostFailed);
+    };
   }, [communityId]);
 
   const renderItem = useCallback((item, index) => {

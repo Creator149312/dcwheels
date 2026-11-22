@@ -5,10 +5,11 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useSession } from "next-auth/react";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
+import { usePostComposer } from "@app/PostComposerProvider";
 import { X, MessageCircle } from "lucide-react";
 import { timeAgo } from "@utils/HelperFunctions";
 import { getPostUrl } from "@utils/UrlHandler";
-import StatsBar from "@app/(content)/[type]/StatsBar";
+import PostActionBar from "@components/PostActionBar";
 
 const CommentsPanel = dynamic(() => import("@components/comments/CommentsPanel"), {
   ssr: false,
@@ -24,12 +25,39 @@ export default function PostMediaLightbox({
 }) {
   const { data: session } = useSession();
   const openLoginPrompt = useLoginPrompt();
+  const { openPostComposer } = usePostComposer();
   const [mobileCommentsOpen, setMobileCommentsOpen] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(min-width: 768px)").matches : true
+  );
   const pushedHistoryRef = useRef(false);
   const closedByPopStateRef = useRef(false);
+  const dismissingRef = useRef(false);
+  const mobileCommentsOpenRef = useRef(mobileCommentsOpen);
+  mobileCommentsOpenRef.current = mobileCommentsOpen;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const postId = String(post._id || post.id);
   const displayName = post.authorName || "Someone";
+
+  const dismiss = () => {
+    if (dismissingRef.current) return;
+    if (pushedHistoryRef.current && !closedByPopStateRef.current) {
+      dismissingRef.current = true;
+      window.history.back();
+      return;
+    }
+    onCloseRef.current?.();
+  };
+
+  useEffect(() => {
+    const mql = window.matchMedia("(min-width: 768px)");
+    const onChange = (e) => setIsDesktop(e.matches);
+    setIsDesktop(mql.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -38,11 +66,13 @@ export default function PostMediaLightbox({
     if (!pushedHistoryRef.current) {
       window.history.pushState({ __spinpapaOverlay: "media-lightbox" }, "");
       pushedHistoryRef.current = true;
+      closedByPopStateRef.current = false;
+      dismissingRef.current = false;
     }
 
     const handleKeyDown = (e) => {
       if (e.key === "Escape") {
-        if (mobileCommentsOpen) {
+        if (mobileCommentsOpenRef.current) {
           setMobileCommentsOpen(false);
         } else {
           dismiss();
@@ -54,7 +84,8 @@ export default function PostMediaLightbox({
       if (pushedHistoryRef.current) {
         closedByPopStateRef.current = true;
         pushedHistoryRef.current = false;
-        onClose();
+        dismissingRef.current = false;
+        onCloseRef.current?.();
       }
     };
 
@@ -66,17 +97,7 @@ export default function PostMediaLightbox({
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("popstate", handlePopState);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mobileCommentsOpen]);
-
-  const dismiss = () => {
-    if (pushedHistoryRef.current && !closedByPopStateRef.current) {
-      pushedHistoryRef.current = false;
-      window.history.back();
-      return;
-    }
-    onClose();
-  };
+  }, []);
 
   return (
     <div
@@ -148,61 +169,88 @@ export default function PostMediaLightbox({
           )}
 
           <div className="pt-1">
-            <StatsBar
-              entityType="post"
-              entityId={postId}
+            <PostActionBar
+              postId={postId}
               session={session}
-              show={{ like: true, share: true, save: false, follow: false, comment: true }}
-              shareUrl={`/posts/${postId}`}
+              likeCount={post.likeCount || 0}
               commentCount={commentCount}
+              quoteCount={post.quoteCount || 0}
+              shareCount={post.shareCount || 0}
+              shareUrl={`/posts/${postId}`}
               onCommentClick={() => {
                 window.dispatchEvent(new CustomEvent("comment-form:focus"));
               }}
-              knownCounts={{ like: post.likeCount || 0 }}
-              initialStats={{
-                reactions: { like: post.likeCount || 0 },
-                reactedByUser: { like: null },
+              onQuoteClick={() => {
+                if (!session) {
+                  openLoginPrompt();
+                  return;
+                }
+                dismiss();
+                openPostComposer({
+                  quotedPost: {
+                    _id: postId,
+                    authorName: displayName,
+                    authorHandle: post.authorHandle || null,
+                    content: post.content || "",
+                    image: post.imageVariants?.sm || post.image || null,
+                  },
+                });
               }}
             />
           </div>
         </div>
 
         <div className="flex-1 overflow-y-auto overscroll-contain p-4">
-          <CommentsPanel
-            entityType="post"
-            entityId={postId}
-            isLoggedIn={!!session}
-            openLoginPrompt={openLoginPrompt}
-            currentUser={session?.user}
-            visible={true}
-            onCountChange={onCommentCountChange}
-          />
+          {isDesktop && (
+            <CommentsPanel
+              entityType="post"
+              entityId={postId}
+              isLoggedIn={!!session}
+              openLoginPrompt={openLoginPrompt}
+              currentUser={session?.user}
+              visible={true}
+              onCountChange={onCommentCountChange}
+            />
+          )}
         </div>
       </aside>
 
       {/* Mobile Sticky Bottom Action Bar */}
       <div
-        className="md:hidden shrink-0 border-t border-white/10 bg-black/85 backdrop-blur-md px-4 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-2 text-white"
+        className="md:hidden shrink-0 border-t border-white/10 bg-black/85 backdrop-blur-md px-4 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] text-white"
         onClick={(e) => e.stopPropagation()}
       >
-        <StatsBar
-          entityType="post"
-          entityId={postId}
+        <PostActionBar
+          postId={postId}
           session={session}
-          show={{ like: true, share: true, save: false, follow: false, comment: true }}
-          shareUrl={`/posts/${postId}`}
+          likeCount={post.likeCount || 0}
           commentCount={commentCount}
+          quoteCount={post.quoteCount || 0}
+          shareCount={post.shareCount || 0}
+          shareUrl={`/posts/${postId}`}
+          tone="dark"
           onCommentClick={() => setMobileCommentsOpen(true)}
-          knownCounts={{ like: post.likeCount || 0 }}
-          initialStats={{
-            reactions: { like: post.likeCount || 0 },
-            reactedByUser: { like: null },
+          onQuoteClick={() => {
+            if (!session) {
+              openLoginPrompt();
+              return;
+            }
+            dismiss();
+            openPostComposer({
+              quotedPost: {
+                _id: postId,
+                authorName: displayName,
+                authorHandle: post.authorHandle || null,
+                content: post.content || "",
+                image: post.imageVariants?.sm || post.image || null,
+              },
+            });
           }}
         />
       </div>
 
       {/* Mobile Comments Drawer inside Lightbox */}
-      {mobileCommentsOpen && (
+      {!isDesktop && mobileCommentsOpen && (
         <div
           className="md:hidden fixed inset-0 z-[120] bg-black/50 flex items-end"
           onClick={() => setMobileCommentsOpen(false)}

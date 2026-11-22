@@ -6,12 +6,12 @@ import Image from "next/image";
 import { useSession } from "next-auth/react";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
 import { timeAgo } from "@utils/HelperFunctions";
-import { Play, ChevronRight, Users, MessageCircle } from "lucide-react";
+import { Play, ChevronRight, Users, MessageCircle, Repeat2 } from "lucide-react";
 import WheelMenu from "./WheelMenu";
 import { getWheelUrl } from "@utils/UrlHandler";
+import { formatTopicTagLabel } from "@lib/slug";
 import ReactionButton from "@components/ReactionButton";
 import SharePopup from "@components/SharePopup";
-import RemixButton from "@components/RemixButton";
 
 /**
  * WheelFeedCard — renders a full-width social feed card for a wheel.
@@ -43,6 +43,13 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
       wheel.community?.name &&
       String(wheel.community.id || wheel.communityId || "") !== String(currentCommunityId || "")
   );
+  const primaryHeaderTag = !showCommunityBadge
+    ? (wheel.tags || []).find((tag) => {
+        if (!tag) return false;
+        const clean = String(tag).trim();
+        return clean.length >= 2 && !/^\d+[-_]/.test(clean);
+      }) || null
+    : null;
 
   const firstLetter = authorName.charAt(0).toUpperCase();
 
@@ -54,16 +61,16 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
   return (
     <article className="border-b border-border/40 bg-card/60 dark:bg-muted/20 sm:shadow-2xs py-4 sm:border sm:border-border/60 sm:rounded-2xl sm:px-5 sm:py-5 transition-all duration-200 hover:bg-card hover:shadow-xs dark:hover:bg-muted/30 sm:mb-0">
       {/* Header: Author + Time + Menu */}
-      <div className="flex items-center justify-between gap-2 mb-2 px-4 sm:px-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="flex-shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-tr from-primary/10 to-primary/5 border border-primary/10 flex items-center justify-center text-xs font-bold text-primary">
+      <div className="flex items-center justify-between gap-2 mb-2.5 px-4 sm:px-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex-shrink-0 w-8 h-8 rounded-full bg-gradient-to-tr from-primary/10 to-primary/5 border border-primary/10 flex items-center justify-center text-xs font-bold text-primary">
             {firstLetter}
           </div>
           <div className="leading-tight min-w-0">
-            <div className="flex items-center gap-1.5 text-sm">
+            <div className="flex items-center gap-1 text-[15px] min-w-0">
               <Link
                 href={`/u/${encodeURIComponent(authorHandle.toLowerCase())}`}
-                className="font-bold text-foreground hover:underline truncate"
+                className="font-bold text-foreground hover:underline truncate max-w-[140px] sm:max-w-[200px]"
                 title={authorName}
               >
                 {authorName}
@@ -76,13 +83,25 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
                     className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/15 transition truncate max-w-[140px] sm:max-w-[180px]"
                     title={`In ${wheel.community.name}`}
                   >
-                    <Users size={11} className="shrink-0" />
+                    <Users size={12} className="shrink-0" />
                     <span className="truncate">{wheel.community.name}</span>
                   </Link>
                 </>
               )}
-              <span className="text-xs text-muted-foreground/40">•</span>
-              <span className="text-xs font-semibold text-muted-foreground/60 whitespace-nowrap">
+              {primaryHeaderTag && (
+                <>
+                  <ChevronRight size={14} className="text-muted-foreground/50 shrink-0 -mx-0.5" />
+                  <Link
+                    href={`/tags/${encodeURIComponent(primaryHeaderTag)}`}
+                    className="font-bold text-foreground/85 hover:text-primary hover:underline transition truncate max-w-[155px] sm:max-w-[220px]"
+                    title={formatTopicTagLabel(primaryHeaderTag)}
+                  >
+                    {formatTopicTagLabel(primaryHeaderTag)}
+                  </Link>
+                </>
+              )}
+              <span className="text-[13px] text-muted-foreground/40 shrink-0 px-0.5">•</span>
+              <span className="text-[13px] font-medium text-muted-foreground/70 whitespace-nowrap shrink-0">
                 {timeAgo(wheel.createdAt)}
               </span>
               {isOwner && !wheel.isPublic && (
@@ -108,12 +127,12 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
       {/* Wheel Title & Description */}
       <div className="mb-2.5 px-4 sm:px-0">
         <Link href={wheelUrl} className="block">
-          <h2 className="font-extrabold text-foreground text-base sm:text-lg leading-snug hover:text-primary">
+          <h2 className="font-bold text-foreground text-[15px] sm:text-base leading-snug hover:text-primary">
             {wheel.title}
           </h2>
         </Link>
         {wheel.description && (
-          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed mt-0.5 line-clamp-2">
+          <p className="text-[14px] text-muted-foreground leading-[1.45] mt-1 line-clamp-2">
             {wheel.description}
           </p>
         )}
@@ -161,24 +180,9 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
         </Link>
       </div>
 
-      {/* Tags */}
-      {wheel.tags && wheel.tags.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 px-4 sm:px-0 mt-2.5 pt-1">
-          {wheel.tags.slice(0, 3).map((tag) => (
-            <Link
-              key={tag}
-              href={`/tags/${encodeURIComponent(tag)}`}
-              className="inline-flex items-center text-xs font-semibold rounded-full px-2.5 py-0.5 bg-primary/10 text-primary"
-            >
-              #{tag}
-            </Link>
-          ))}
-        </div>
-      )}
-
-      {/* Unified Engagement Footer: Like, Comment, Share */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-3 mt-2 px-4 sm:px-0">
-        <div className="flex items-center gap-2">
+      {/* Unified Flat Action Bar: Like -> Comment -> Remix -> Share */}
+      <div className="flex items-center justify-between gap-2 pt-2.5 mt-1.5 px-4 sm:px-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 -ml-2.5">
           <ReactionButton
             entityType="uwheel"
             entityId={wheel._id || wheel.id}
@@ -187,33 +191,40 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
             reactedByCurrentUser={false}
             isLoggedIn={!!session}
             openLoginPrompt={openLoginPrompt}
+            variant="flat"
           />
 
           <Link
             href={wheelUrl}
             aria-label={wheel.commentCount > 0 ? `${wheel.commentCount} comments` : "Comment"}
-            className="flex min-h-[34px] sm:min-h-[36px] md:h-9 items-center gap-1.5 rounded-full border border-border bg-muted/60 hover:bg-muted px-2.5 sm:px-3 py-1.5 text-sm font-medium leading-none text-foreground shadow-xs transition"
+            title="Comment"
+            className="relative inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-2.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/60 text-sm font-medium transition leading-none active:scale-95 touch-manipulation"
           >
-            <MessageCircle size={15} />
+            <MessageCircle size={20} strokeWidth={1.8} />
             {wheel.commentCount > 0 && (
-              <span className="text-xs sm:text-sm font-semibold tabular-nums">
+              <span className="text-[13px] font-semibold tabular-nums">
                 {wheel.commentCount}
               </span>
             )}
           </Link>
 
+          <Link
+            href={`/wheels/create?remix=${encodeURIComponent(wheel._id || wheel.id)}`}
+            aria-label="Remix wheel"
+            title="Remix and customize your own wheel"
+            className="relative inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-2.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/60 text-sm font-medium transition leading-none active:scale-95 touch-manipulation"
+          >
+            <Repeat2 size={21} strokeWidth={1.8} />
+          </Link>
+
           <SharePopup
-            variant="buttoned"
+            variant="flat"
             url={wheelUrl}
             activityType="wheel"
             activityId={wheel._id || wheel.id}
+            initialShareCount={wheel.shareCount || 0}
           />
         </div>
-
-        <RemixButton
-          href={`/wheels/create?remix=${encodeURIComponent(wheel._id || wheel.id)}`}
-          title="Remix and customize your own wheel"
-        />
       </div>
     </article>
   );

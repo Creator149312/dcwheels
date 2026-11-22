@@ -2,9 +2,9 @@
 import { useEffect, useState, useContext, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useSession } from "next-auth/react";
-import { useRouter } from "next/navigation";
 import { SegmentsContext } from "@app/SegmentsContext";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
+import { usePostComposer } from "@app/PostComposerProvider";
 import { Button } from "./ui/button";
 import { segmentsToHTMLTxt } from "@utils/HelperFunctions";
 import MCQQuestion from "@components/MCQQuestion";
@@ -41,8 +41,8 @@ const WinnerPopup = ({
   const [mounted, setMounted] = useState(false);
   const { html, wheelData, wheelTitle } = useContext(SegmentsContext);
   const { status } = useSession();
-  const router = useRouter();
   const openLoginPrompt = useLoginPrompt();
+  const openPostComposer = usePostComposer();
   const [showShareCard, setShowShareCard] = useState(false);
   const [isPosting, setIsPosting] = useState(false);
   const generatedCardDataUrlRef = useRef("");
@@ -119,54 +119,43 @@ const WinnerPopup = ({
       const winnerText = winner?.text || String(winner);
       const winnerImage = winner?.image || "";
       const entityType = winner?.entityType || winner?.payload?.entityType || "";
-      const entityId   = winner?.entityId   != null ? String(winner.entityId)   : (winner?.payload?.entityId != null ? String(winner.payload.entityId) : "");
-      const entitySlug = winner?.slug       || winner?.payload?.slug            || "";
-
-      const params = new URLSearchParams();
-      params.set("result", winnerText);
-      if (winnerImage) params.set("resultImage", winnerImage);
-      // Ensure we always pass the actual wheel title, never a fallback.
+      const entityId =
+        winner?.entityId != null
+          ? String(winner.entityId)
+          : winner?.payload?.entityId != null
+          ? String(winner.payload.entityId)
+          : "";
+      const entitySlug = winner?.slug || winner?.payload?.slug || "";
       const resolvedWheelTitle = wheelTitle || wheelData?.title || "";
-      if (resolvedWheelTitle) {
-        params.set("wheelTitle", resolvedWheelTitle);
-      }
-      if (effectiveWheelId) {
-        params.set("wheelId", effectiveWheelId);
-        params.set("cr_type", "wheel");
-        params.set("cr_id", effectiveWheelId);
-        params.set("cr_slug", effectiveWheelSlug);
-        params.set("cr_title", resolvedWheelTitle);
-        params.set("cr_image", wheelPreview || wheelData?.wheelPreview || winnerImage || "");
-      } else if (entityType && entityId) {
-        // If wheel is not saved in DB yet, but winner is an entity, attach entity as primary contentRef
-        params.set("cr_type", entityType);
-        params.set("cr_id", entityId);
-        params.set("cr_slug", entitySlug);
-        params.set("cr_title", winnerText);
-        params.set("cr_image", winnerImage);
-      }
-      // If the winning segment itself is an entity, include that too.
-      if (entityType) {
-        params.set("cr_entity_type", entityType);
-        params.set("cr_entity_id", entityId);
-        params.set("cr_entity_slug", entitySlug);
-        params.set("cr_entity_title", winnerText);
-        params.set("cr_entity_image", winnerImage);
-      }
 
-      // If a 3:4 Trophy Card was generated, store it in sessionStorage for the post composer
-      if (generatedCardDataUrlRef.current && typeof window !== "undefined") {
-        try {
-          sessionStorage.setItem("spinpapa-share-card", generatedCardDataUrlRef.current);
-        } catch (e) {
-          console.warn("Could not save spinpapa-share-card to sessionStorage", e);
-        }
-      }
+      const primaryContentRef = effectiveWheelId
+        ? {
+            type: "wheel",
+            externalId: String(effectiveWheelId),
+            slug: effectiveWheelSlug || "",
+            title: resolvedWheelTitle || winnerText,
+            image: wheelPreview || wheelData?.wheelPreview || winnerImage || "",
+          }
+        : entityType && entityId
+        ? {
+            type: entityType,
+            externalId: entityId,
+            slug: entitySlug,
+            title: winnerText,
+            image: winnerImage,
+          }
+        : null;
 
-      // Add a timestamp nonce so repeated shares of different spin instances trigger reactive updates
-      params.set("_spin_ts", Date.now().toString());
+      const caption = resolvedWheelTitle
+        ? `The wheel picked "${winnerText}" from ${resolvedWheelTitle}! What do you think?`
+        : `The wheel picked "${winnerText}"!`;
 
-      router.push(`/posts/create?${params.toString()}`);
+      closePopup();
+      openPostComposer({
+        initialText: caption,
+        initialImageDataUrl: generatedCardDataUrlRef.current || "",
+        contentRef: primaryContentRef,
+      });
     } finally {
       setIsPosting(false);
     }

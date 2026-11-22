@@ -18,42 +18,54 @@ import apiConfig from "@utils/ApiUrlConfig";
 //   : "";
 
 const Registration = ({ email, token }) => {
+  const verifyUrl = `${apiConfig.baseUrl}/verify/new-email?token=${encodeURIComponent(token || "")}&email=${encodeURIComponent(email || "")}`;
+
   return (
     <Html>
       <Head />
       <Preview>
-       Please complete your registration by verifying your email address..
+        Confirm your email address to activate your Spinpapa account.
       </Preview>
       <Tailwind>
-        <Body className="bg-white">
-          <Container className="mx-auto px-0 py-4 pb-12">
-            {/* <Img
-              src={"/spin-wheel-logo.png"}
-              width="170"
-              height="50"
-              alt="Koala"
-              className="mx-auto"
-            /> */}
-            <Text className="text-base leading-6">Welcome to Spinpapa!</Text>
-            <Text className="text-base leading-6">Hi {email},</Text>
-            <Text className="text-base leading-6">
-              To complete your registration and start using Spinpapa, please
-              click the button below to verify your email address:
-            </Text>
-            <Section className="text-center">
+        <Body className="bg-[#f8fafc] font-sans text-slate-800">
+          <Container className="mx-auto my-8 max-w-[520px] rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+            <Section className="mb-6">
+              <Text className="text-xl font-black tracking-tight text-slate-900 m-0">
+                Spinpapa
+              </Text>
+            </Section>
+
+            <Section className="mb-4">
+              <Text className="text-2xl font-bold tracking-tight text-slate-900 leading-snug m-0 mb-2">
+                Verify your email address
+              </Text>
+              <Text className="text-sm text-slate-600 m-0 leading-relaxed">
+                Welcome to Spinpapa! Click the button below to confirm{" "}
+                <strong className="text-slate-900">{email}</strong> and finish
+                setting up your account.
+              </Text>
+            </Section>
+
+            <Section className="my-6 text-center">
               <Button
-                className="bg-slate-600 rounded-md text-white text-base py-4 px-4 block"
-                href={`${apiConfig.baseUrl}/verify/new-email?token=${token}&email=${email}`}
+                className="inline-block rounded-xl bg-slate-900 px-6 py-3.5 text-center text-sm font-bold text-white no-underline shadow-sm"
+                href={verifyUrl}
               >
-                Verify Email
+                Verify Email &rarr;
               </Button>
             </Section>
-            <Text className="text-base leading-6">
-              Sincerely,
-              <br />
-              The Spinpapa Team
-            </Text>
-            <Hr className="border-gray-300 border-t border-b my-4" />
+
+            <Hr className="border-t border-slate-200 my-6" />
+
+            <Section>
+              <Text className="text-xs text-slate-500 m-0 leading-5">
+                If you didn&apos;t create a Spinpapa account, you can safely
+                ignore this email.
+              </Text>
+              <Text className="text-xs text-slate-400 m-0 mt-2">
+                &mdash; The Spinpapa Team
+              </Text>
+            </Section>
           </Container>
         </Body>
       </Tailwind>

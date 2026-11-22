@@ -36,7 +36,6 @@ import Post from "@models/post";
 import apiConfig from "@utils/ApiUrlConfig";
 import { OpenAI } from "openai";
 import { extractTopSegments } from "@lib/wheelAnalytics";
-import ApiLog from "@models/apilogs";
 import UnifiedList from "@models/unifiedlist";
 import { ensureSavedListExists } from "@lib/savedList";
 import {
@@ -197,10 +196,15 @@ const sendAccountVerificationEmail = async (email, token) => {
     const { error } = await resend.emails.send({
       from: "Spinpapa <onboarding@spinpapa.com>",
       to: [`${email}`],
-      subject: "Account Verification",
+      subject: "Verify your Spinpapa account",
       react: <Registration email={email} token={token} />,
     });
+    if (error) {
+      console.error("[AuthEmail] Verification email Resend error:", error);
+      return { error: "Failed to send account verification email" };
+    }
   } catch (error) {
+    console.error("[AuthEmail] Verification email exception:", error);
     return { error: "Failed to send account verification email" };
   }
 };
@@ -211,11 +215,16 @@ const sendPasswordResetLinkEmail = async (email, token) => {
     const { error } = await resend.emails.send({
       from: "Spinpapa <onboarding@spinpapa.com>",
       to: [`${email}`],
-      subject: "Password Reset Request",
+      subject: "Reset your Spinpapa password",
       react: <PasswordResetEmail email={email} token={token} />,
     });
+    if (error) {
+      console.error("[AuthEmail] Password reset email Resend error:", error);
+      return { error: "Failed to send password reset email" };
+    }
   } catch (error) {
-    return { error: "Failed to send account verification email" };
+    console.error("[AuthEmail] Password reset email exception:", error);
+    return { error: "Failed to send password reset email" };
   }
 };
 
@@ -1304,19 +1313,6 @@ export async function callOpenAI(userId, prompt, options, promptToStoreInDB) {
     },
     { signal }
   );
-
-  //only store in ApiLog DB if user is not Admin
-  if (userId !== "66dc4f8b2e40c86cdae0ea48") {
-    // Fire-and-forget logging (non-blocking)
-    ApiLog.create({
-      userId,
-      prompt: promptToStoreInDB,
-      model: response.model,
-      promptTokens: response.usage.prompt_tokens,
-      completionTokens: response.usage.completion_tokens,
-      responseId: response.id,
-    }).catch((err) => console.error("Failed to log API usage:", err));
-  }
 
   return response;
 }

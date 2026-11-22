@@ -330,7 +330,11 @@ export async function POST(req) {
               relatedId: item.entityId,
               slug: item.slug,
             })),
-          { tags }
+          {
+            tags,
+            text: [name, description].filter(Boolean).join(" "),
+            docType: "list",
+          }
         )
       : communityResult.communityId;
 

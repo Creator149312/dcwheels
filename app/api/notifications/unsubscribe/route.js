@@ -9,63 +9,93 @@ import { verifyUnsubscribeToken } from "@/lib/milestoneEmailService";
  * 1-click tokenized unsubscribe for transactional & milestone emails.
  * Allows user to unsubscribe from emails directly without requiring login.
  */
+async function processUnsubscribe(req) {
+  const { searchParams } = new URL(req.url);
+  const uid = searchParams.get("uid");
+  const token = searchParams.get("token");
+  const email = searchParams.get("email");
+
+  if (!uid || !token || !email) {
+    return {
+      ok: false,
+      status: 400,
+      title: "Invalid Request",
+      message: "The unsubscribe link is missing required parameters.",
+    };
+  }
+
+  try {
+    const isValid = verifyUnsubscribeToken(uid, email, token);
+    if (!isValid) {
+      return {
+        ok: false,
+        status: 403,
+        title: "Invalid Token",
+        message: "This unsubscribe link is invalid or has expired.",
+      };
+    }
+  } catch {
+    return {
+      ok: false,
+      status: 403,
+      title: "Verification Error",
+      message: "Unable to verify the unsubscribe token.",
+    };
+  }
+
+  await connectMongoDB();
+  const updated = await User.findByIdAndUpdate(uid, { emailNotifications: false });
+
+  if (!updated) {
+    return {
+      ok: false,
+      status: 404,
+      title: "User Not Found",
+      message: "No account was found matching this request.",
+    };
+  }
+
+  return {
+    ok: true,
+    status: 200,
+    title: "Unsubscribed Successfully",
+    message: `You will no longer receive interaction and milestone email notifications for ${email}. You can re-enable this anytime in your Spinpapa settings.`,
+  };
+}
+
 export async function GET(req) {
   try {
-    const { searchParams } = new URL(req.url);
-    const uid = searchParams.get("uid");
-    const token = searchParams.get("token");
-    const email = searchParams.get("email");
-
-    if (!uid || !token || !email) {
-      return new NextResponse(renderHtml("Invalid Request", "The unsubscribe link is missing required parameters."), {
-        status: 400,
-        headers: { "Content-Type": "text/html; charset=utf-8" },
-      });
-    }
-
-    // Verify cryptographic token
-    try {
-      const isValid = verifyUnsubscribeToken(uid, email, token);
-      if (!isValid) {
-        return new NextResponse(renderHtml("Invalid Token", "This unsubscribe link is invalid or has expired."), {
-          status: 403,
-          headers: { "Content-Type": "text/html; charset=utf-8" },
-        });
-      }
-    } catch {
-      return new NextResponse(renderHtml("Verification Error", "Unable to verify the unsubscribe token."), {
-        status: 403,
-        headers: { "Content-Type": "text/html; charset=utf-8" },
-      });
-    }
-
-    await connectMongoDB();
-    const updated = await User.findByIdAndUpdate(uid, { emailNotifications: false });
-
-    if (!updated) {
-      return new NextResponse(renderHtml("User Not Found", "No account was found matching this request."), {
-        status: 404,
-        headers: { "Content-Type": "text/html; charset=utf-8" },
-      });
-    }
-
-    return new NextResponse(
-      renderHtml(
-        "Unsubscribed Successfully",
-        `You will no longer receive interaction and milestone email notifications for ${email}. You can re-enable this anytime in your Spinpapa settings.`,
-        true
-      ),
-      {
-        status: 200,
-        headers: { "Content-Type": "text/html; charset=utf-8" },
-      }
-    );
+    const result = await processUnsubscribe(req);
+    return new NextResponse(renderHtml(result.title, result.message, result.ok), {
+      status: result.status,
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
   } catch (error) {
     console.error("Unsubscribe error:", error);
     return new NextResponse(renderHtml("Error", "An unexpected error occurred while processing your request."), {
       status: 500,
       headers: { "Content-Type": "text/html; charset=utf-8" },
     });
+  }
+}
+
+/**
+ * POST /api/notifications/unsubscribe?uid=...&token=...&email=...
+ * RFC 8058 one-click List-Unsubscribe-Post handler for Gmail/Yahoo/Apple Mail.
+ */
+export async function POST(req) {
+  try {
+    const result = await processUnsubscribe(req);
+    return NextResponse.json(
+      { ok: result.ok, message: result.message },
+      { status: result.status }
+    );
+  } catch (error) {
+    console.error("Unsubscribe POST error:", error);
+    return NextResponse.json(
+      { ok: false, message: "An unexpected error occurred." },
+      { status: 500 }
+    );
   }
 }
 

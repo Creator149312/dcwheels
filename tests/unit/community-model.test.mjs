@@ -16,10 +16,13 @@ import {
   getTopicPagePath,
   getTopicPageTitle,
   getUnambiguousCommunityId,
+  inferCommunitySuggestionFromTextAndTags,
   isCommunityReadyToActivate,
+  matchCommunityFromText,
   normalizeCommunitySlug,
   PILOT_COMMUNITIES,
   resolveInferredCommunityId,
+  resolveSubjectCommunityMatch,
 } from "../../lib/communityUtils.mjs";
 
 test("community identity is normalized and draft is the safe default", async () => {
@@ -288,4 +291,97 @@ test("identity keys and subject overlap warnings guard against duplicates", () =
   assert.equal(overlaps[0].communityId, "c2");
   assert.equal(overlaps[0].overlapPercent, 50);
   assert.equal(overlaps[0].sharedCount, 2);
+});
+
+test("resolveSubjectCommunityMatch distinguishes unlinked subjects from competing community conflicts", () => {
+  // No links at all -> not conflicted
+  assert.deepEqual(resolveSubjectCommunityMatch([], ["c-anime", "c-game"]), {
+    communityId: null,
+    conflicted: false,
+  });
+
+  // Links only to draft/inactive communities -> not conflicted
+  assert.deepEqual(
+    resolveSubjectCommunityMatch(
+      [{ topicPageId: "t1", communityId: "c-draft", isPrimary: true }],
+      ["c-anime"]
+    ),
+    { communityId: null, conflicted: false }
+  );
+
+  // Two subjects in competing active communities -> conflicted
+  assert.deepEqual(
+    resolveSubjectCommunityMatch(
+      [
+        { topicPageId: "t-naruto", communityId: "c-naruto", isPrimary: true },
+        { topicPageId: "t-zelda", communityId: "c-zelda", isPrimary: true },
+      ],
+      ["c-naruto", "c-zelda"]
+    ),
+    { communityId: null, conflicted: true }
+  );
+});
+
+test("matchCommunityFromText matches curated identities conservatively and abstains on conflicts or generic words", () => {
+  const communities = [
+    { id: "c-roblox", name: "Roblox", slug: "roblox", aliases: ["blox-fruits", "adopt-me"] },
+    { id: "c-naruto", name: "Naruto", slug: "naruto", aliases: ["naruto-shippuden"] },
+    { id: "c-onepiece", name: "One Piece", slug: "one-piece", aliases: ["straw-hats"] },
+    { id: "c-bleach", name: "Bleach", slug: "bleach", aliases: [] },
+    { id: "c-short", name: "GTA", slug: "gta", aliases: [] },
+  ];
+
+  // Curated unambiguous alias match
+  assert.equal(
+    matchCommunityFromText("Best Blox Fruits trade values right now", communities)?.id,
+    "c-roblox"
+  );
+
+  // Word-boundary check: "robloxian" should not match "roblox"
+  assert.equal(matchCommunityFromText("My robloxian avatar", communities), null);
+
+  // Ambiguous common English words / short phrases do not auto-route from plain text
+  assert.equal(matchCommunityFromText("Please adopt me a pet today", communities), null);
+  assert.equal(matchCommunityFromText("I spilled bleach on my shirt", communities), null);
+  assert.equal(matchCommunityFromText("GTA lobby is packed", communities), null);
+
+  // Competing communities in the same text abstain (null)
+  assert.equal(matchCommunityFromText("Naruto vs One Piece power scaling", communities), null);
+});
+
+test("inferCommunitySuggestionFromTextAndTags prioritizes tags and abstains on tag conflicts", () => {
+  const communities = [
+    { id: "c-roblox", name: "Roblox", slug: "roblox", aliases: ["blox-fruits"] },
+    { id: "c-naruto", name: "Naruto", slug: "naruto", aliases: ["naruto-shippuden"] },
+  ];
+
+  // Explicit tag wins over plain text
+  assert.equal(
+    inferCommunitySuggestionFromTextAndTags({
+      tags: ["naruto"],
+      text: "Blox Fruits crossover idea",
+      communities,
+    })?.id,
+    "c-naruto"
+  );
+
+  // Conflicting tags abstain even if one name appears in text
+  assert.equal(
+    inferCommunitySuggestionFromTextAndTags({
+      tags: ["naruto", "roblox"],
+      text: "Naruto wins",
+      communities,
+    }),
+    null
+  );
+
+  // Falls back to conservative text match when tags are empty/unrelated
+  assert.equal(
+    inferCommunitySuggestionFromTextAndTags({
+      tags: ["tierlist"],
+      text: "Best Blox Fruits sword ranking",
+      communities,
+    })?.id,
+    "c-roblox"
+  );
 });

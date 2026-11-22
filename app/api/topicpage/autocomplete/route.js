@@ -46,7 +46,7 @@ export async function GET(req) {
     }
 
     if (docs.length === 0) {
-      docs = await runTopicRegexSearch(TopicPage, trimmed, LIMIT);
+      docs = await runTopicRegexSearch(TopicPage, trimmed, LIMIT, {}, { prefixOnly: true });
     }
 
     // Resolve primary active community for each returned topic
@@ -78,11 +78,15 @@ export async function GET(req) {
       return community ? { ...formatted, community } : formatted;
     });
 
+    const cacheHeaders = {
+      "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+    };
+
     if (!includeCommunities) {
-      return NextResponse.json({ topics });
+      return NextResponse.json({ topics }, { headers: cacheHeaders });
     }
 
-    const regex = new RegExp(escapeRegex(trimmed), "i");
+    const regex = new RegExp(`^${escapeRegex(trimmed)}`, "i");
     const communityDocs = await Community.find({
       status: "active",
       $or: [{ name: regex }, { slug: regex }, { aliases: regex }],
@@ -99,7 +103,7 @@ export async function GET(req) {
       categories: c.categories || [],
     }));
 
-    return NextResponse.json({ topics, communities });
+    return NextResponse.json({ topics, communities }, { headers: cacheHeaders });
   } catch (err) {
     console.error("Topic autocomplete error:", err);
     return NextResponse.json({ topics: [], communities: [], error: "Search failed" }, { status: 500 });
