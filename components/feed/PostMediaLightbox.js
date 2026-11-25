@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import { useSession } from "next-auth/react";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
 import { usePostComposer } from "@app/PostComposerProvider";
-import { X, MessageCircle } from "lucide-react";
+import { X, MessageCircle, ChevronLeft, ChevronRight } from "lucide-react";
 import { timeAgo } from "@utils/HelperFunctions";
 import { getPostUrl } from "@utils/UrlHandler";
 import PostActionBar from "@components/PostActionBar";
@@ -17,6 +17,9 @@ const CommentsPanel = dynamic(() => import("@components/comments/CommentsPanel")
 
 export default function PostMediaLightbox({
   post,
+  images = [],
+  initialImageIndex = 0,
+  onImageIndexChange,
   imageUrl,
   srcSet,
   commentCount,
@@ -27,6 +30,7 @@ export default function PostMediaLightbox({
   const openLoginPrompt = useLoginPrompt();
   const { openPostComposer } = usePostComposer();
   const [mobileCommentsOpen, setMobileCommentsOpen] = useState(false);
+  const [activeImageIndex, setActiveImageIndex] = useState(initialImageIndex);
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== "undefined" ? window.matchMedia("(min-width: 768px)").matches : true
   );
@@ -37,6 +41,22 @@ export default function PostMediaLightbox({
   mobileCommentsOpenRef.current = mobileCommentsOpen;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const onImageIndexChangeRef = useRef(onImageIndexChange);
+  onImageIndexChangeRef.current = onImageIndexChange;
+  const touchStartXRef = useRef(null);
+  const didSwipeRef = useRef(false);
+  const galleryImages = images.length > 0 ? images : [{ image: imageUrl }];
+  const galleryLengthRef = useRef(galleryImages.length);
+  galleryLengthRef.current = galleryImages.length;
+  const activeImage = galleryImages[activeImageIndex] || galleryImages[0];
+  const activeImageUrl =
+    activeImage?.imageVariants?.lg ||
+    activeImage?.imageVariants?.md ||
+    activeImage?.image ||
+    imageUrl;
+  const activeSrcSet = activeImage?.imageVariants
+    ? `${activeImage.imageVariants.sm} 480w, ${activeImage.imageVariants.md} 780w, ${activeImage.imageVariants.lg} 1080w`
+    : srcSet;
 
   const postId = String(post._id || post.id);
   const displayName = post.authorName || "Someone";
@@ -50,6 +70,21 @@ export default function PostMediaLightbox({
     }
     onCloseRef.current?.();
   };
+
+  const navigateImage = (direction) => {
+    setActiveImageIndex((currentIndex) => {
+      const nextIndex = Math.max(
+        0,
+        Math.min(currentIndex + direction, galleryLengthRef.current - 1)
+      );
+      if (nextIndex !== currentIndex) {
+        onImageIndexChangeRef.current?.(nextIndex);
+      }
+      return nextIndex;
+    });
+  };
+  const navigateImageRef = useRef(navigateImage);
+  navigateImageRef.current = navigateImage;
 
   useEffect(() => {
     const mql = window.matchMedia("(min-width: 768px)");
@@ -77,6 +112,12 @@ export default function PostMediaLightbox({
         } else {
           dismiss();
         }
+      } else if (e.key === "ArrowRight" && galleryLengthRef.current > 1) {
+        e.preventDefault();
+        navigateImageRef.current(1);
+      } else if (e.key === "ArrowLeft" && galleryLengthRef.current > 1) {
+        e.preventDefault();
+        navigateImageRef.current(-1);
       }
     };
 
@@ -109,7 +150,29 @@ export default function PostMediaLightbox({
       {/* Left / Main Image Canvas */}
       <div
         className="relative flex-1 flex items-center justify-center min-w-0 min-h-0 p-2 sm:p-6"
-        onClick={dismiss}
+        onClick={() => {
+          if (didSwipeRef.current) {
+            didSwipeRef.current = false;
+            return;
+          }
+          dismiss();
+        }}
+        onTouchStart={(event) => {
+          touchStartXRef.current = event.touches[0]?.clientX ?? null;
+        }}
+        onTouchEnd={(event) => {
+          const startX = touchStartXRef.current;
+          const endX = event.changedTouches[0]?.clientX;
+          touchStartXRef.current = null;
+          if (startX == null || endX == null || galleryImages.length < 2) return;
+          const deltaX = startX - endX;
+          if (Math.abs(deltaX) < 48) return;
+          didSwipeRef.current = true;
+          window.setTimeout(() => {
+            didSwipeRef.current = false;
+          }, 300);
+          navigateImage(deltaX > 0 ? 1 : -1);
+        }}
       >
         <button
           type="button"
@@ -123,13 +186,50 @@ export default function PostMediaLightbox({
           <X size={20} />
         </button>
 
+        {galleryImages.length > 1 && (
+          <>
+            <div
+              className="absolute left-3 top-3 md:left-auto md:right-4 z-20 rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold tabular-nums text-white"
+              aria-live="polite"
+              aria-label={`Image ${activeImageIndex + 1} of ${galleryImages.length}`}
+            >
+              {activeImageIndex + 1} / {galleryImages.length}
+            </div>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                navigateImage(-1);
+              }}
+              disabled={activeImageIndex === 0}
+              aria-label="Previous image"
+              className="absolute left-3 top-1/2 z-20 hidden min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white transition hover:bg-black/80 disabled:pointer-events-none disabled:opacity-0 md:flex"
+            >
+              <ChevronLeft size={22} />
+            </button>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                navigateImage(1);
+              }}
+              disabled={activeImageIndex >= galleryImages.length - 1}
+              aria-label="Next image"
+              className="absolute right-3 top-1/2 z-20 hidden min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white transition hover:bg-black/80 disabled:pointer-events-none disabled:opacity-0 md:flex"
+            >
+              <ChevronRight size={22} />
+            </button>
+          </>
+        )}
+
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={imageUrl}
-          srcSet={srcSet}
+          src={activeImageUrl}
+          srcSet={activeSrcSet}
           sizes="100vw"
-          alt="Post attachment"
+          alt={`Post attachment ${activeImageIndex + 1}`}
           onClick={(e) => e.stopPropagation()}
+          draggable="false"
           className="max-h-[calc(100dvh-9rem)] md:max-h-[92vh] max-w-full w-auto h-auto object-contain select-none rounded-md"
         />
       </div>

@@ -24,6 +24,8 @@ export default function StatsBar({
   onCommentClick,
   commentCount,
   shareUrl,
+  variant = "buttoned",
+  middleSlot = null,
   initialStats = null,
   knownCounts = null,
   useBatch = true,
@@ -133,8 +135,21 @@ export default function StatsBar({
 
   if (!entityId) return null;
 
-  // YouTube-style skeleton: pill shapes that match final buttons
+  const isFlat = variant === "flat";
+
   if (loading) {
+    if (isFlat) {
+      return (
+        <div className="flex items-center gap-1.5 sm:gap-3">
+          {show.like && <div className="h-10 w-10 rounded-full bg-muted animate-pulse" />}
+          {show.comment && <div className="h-10 w-10 rounded-full bg-muted animate-pulse" />}
+          {middleSlot}
+          {show.share && <div className="h-10 w-10 rounded-full bg-muted animate-pulse" />}
+        </div>
+      );
+    }
+
+    // YouTube-style skeleton: pill shapes that match final buttons
     return (
       <div className="flex items-center gap-2">
         <div className="h-9 w-20 bg-muted rounded-full animate-pulse" />
@@ -143,8 +158,29 @@ export default function StatsBar({
     );
   }
 
+  const commentButton = show.comment && (
+    <button
+      type="button"
+      onClick={onCommentClick}
+      aria-label={commentCount > 0 ? `${commentCount} comments` : "Comment"}
+      title="Comment"
+      className={
+        isFlat
+          ? "relative inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-2.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/60 text-sm font-medium transition leading-none active:scale-95 touch-manipulation"
+          : "relative flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border border-border bg-muted/60 hover:bg-muted text-foreground text-sm font-medium transition leading-none shadow-xs min-h-[34px] sm:min-h-[36px] md:h-9 active:scale-95 touch-manipulation"
+      }
+    >
+      <MessageCircle size={isFlat ? 20 : 15} strokeWidth={isFlat ? 1.8 : 2} />
+      {commentCount > 0 && (
+        <span className={`${isFlat ? "text-[13px]" : "text-xs sm:text-sm"} font-semibold tabular-nums`}>
+          {commentCount >= 1000 ? `${(commentCount / 1000).toFixed(1).replace(/\.0$/, "")}K` : commentCount}
+        </span>
+      )}
+    </button>
+  );
+
   return (
-    <div className="flex items-center gap-2 flex-wrap">
+    <div className={`flex items-center ${isFlat ? "gap-1.5 sm:gap-3" : "gap-2 flex-wrap"}`}>
       {/* Like pill */}
       {show.like && stats && (
         <ReactionButton
@@ -155,34 +191,25 @@ export default function StatsBar({
           reactedByCurrentUser={stats.reactedByUser?.like || false}
           isLoggedIn={!!session}
           openLoginPrompt={openLoginPrompt}
+          variant={isFlat ? "flat" : "pill"}
         />
       )}
 
-      {/* Share pill */}
+      {isFlat && commentButton}
+      {isFlat && middleSlot}
+
+      {/* Share action */}
       {show.share && (
         <SharePopup
-          variant="buttoned"
+          variant={isFlat ? "flat" : "buttoned"}
           url={shareUrl}
           activityType={["post", "wheel", "list"].includes(entityType) ? entityType : null}
           activityId={entityId}
         />
       )}
 
-      {/* Comment pill (Unified Engagement) */}
-      {show.comment && (
-        <button
-          onClick={onCommentClick}
-          aria-label={commentCount > 0 ? `${commentCount} comments` : "Comment"}
-          className="relative flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border border-border bg-muted/60 hover:bg-muted text-foreground text-sm font-medium transition leading-none shadow-xs min-h-[34px] sm:min-h-[36px] md:h-9 active:scale-95 touch-manipulation"
-        >
-          <MessageCircle size={15} />
-          {commentCount > 0 && (
-            <span className="text-xs sm:text-sm font-semibold tabular-nums">
-              {commentCount >= 1000 ? `${(commentCount / 1000).toFixed(1).replace(/\.0$/, "")}K` : commentCount}
-            </span>
-          )}
-        </button>
-      )}
+      {!isFlat && commentButton}
+      {!isFlat && middleSlot}
 
       {/* Save pill */}
       {show.save && (

@@ -19,28 +19,26 @@ export default function ListsClient({ initialLists, initialNextCursor = null, in
     if (!cursor || loading) return;
     setLoading(true);
 
-    const res = await fetch(`/api/unifiedlist/all?limit=20&cursor=${encodeURIComponent(cursor)}`);
-    const data = await res.json();
-
-    const newLists = data.lists || [];
-
-    setLists((prev) => [...prev, ...newLists]);
-    setCursor(data.nextCursor || null);
-    setHasMore(!!data.nextCursor);
-
-    setLoading(false);
+    try {
+      const res = await fetch(`/api/unifiedlist/all?limit=20&cursor=${encodeURIComponent(cursor)}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Couldn't load more lists.");
+      setLists((prev) => [...prev, ...(data.lists || [])]);
+      setCursor(data.nextCursor || null);
+      setHasMore(!!data.nextCursor);
+    } catch (error) {
+      console.error("Failed to load lists:", error);
+      setLoadError("Couldn't load more lists. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   }
 
-  // ✅ Helper to compute cover image
-  function getCoverImage(list) {
-    const first = list.items?.[0];
-    if (!first) return null;
+  const [loadError, setLoadError] = useState("");
 
-    if (first.type === "entity" && first.image) return first.image;
-
-    if (first.type === "word" && first.wordData?.startsWith("data:image"))
-      return first.wordData;
-
+  function getCoverImage(item) {
+    if (item?.type === "entity" && item.image) return item.image;
+    if (item?.type === "word" && /^(https?:\/\/|data:image\/)/i.test(item.wordData || "")) return item.wordData;
     return null;
   }
 
@@ -70,7 +68,7 @@ export default function ListsClient({ initialLists, initialNextCursor = null, in
       {/* ✅ Lists Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 md:gap-4">
         {lists.map((list) => {
-          const cover = getCoverImage(list);
+          const previews = list.previewItems?.length ? list.previewItems : list.items || [];
           const formatBadge =
             list.format === "tiered"
               ? "Tier List"
@@ -91,13 +89,20 @@ export default function ListsClient({ initialLists, initialNextCursor = null, in
                     {formatBadge}
                   </span>
                 )}
-                {cover ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={cover}
-                    alt={list.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  />
+                {previews.some(getCoverImage) ? (
+                  <div className="flex w-full h-full gap-0.5">
+                    {previews.slice(0, 3).map((item, index) => {
+                      const image = getCoverImage(item);
+                      return image ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img key={index} src={image} alt="" className="min-w-0 flex-1 h-full object-cover" loading="lazy" />
+                      ) : (
+                        <span key={index} className="min-w-0 flex-1 flex items-center justify-center bg-muted text-muted-foreground text-lg font-bold">
+                          {(item.word || item.name || "?").charAt(0).toUpperCase()}
+                        </span>
+                      );
+                    })}
+                  </div>
                 ) : (
                   <span className="text-muted-foreground text-4xl font-black group-hover:scale-110 transition-transform duration-300">
                     {list.name.charAt(0).toUpperCase()}
@@ -121,10 +126,11 @@ export default function ListsClient({ initialLists, initialNextCursor = null, in
       </div>
 
       {/* ✅ Load More */}
+      {loadError && <p role="alert" className="mt-4 text-center text-sm text-red-600">{loadError}</p>}
       {hasMore && (
         <div className="text-center mt-6">
           <button
-            onClick={loadMore}
+            onClick={() => { setLoadError(""); loadMore(); }}
             disabled={loading}
             className="px-4 py-2 bg-primary text-primary-foreground rounded-lg shadow hover:bg-primary/90 disabled:opacity-50"
           >

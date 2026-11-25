@@ -255,6 +255,17 @@ export async function PUT(req, { params }) {
 
     // Map existing items by string ID
     const itemMap = new Map(list.items.map((it) => [String(it._id), it]));
+    const incomingIds = items.map((item) => item?._id && String(item._id));
+    if (
+      incomingIds.length !== list.items.length ||
+      new Set(incomingIds).size !== list.items.length ||
+      incomingIds.some((itemId) => !itemMap.has(itemId))
+    ) {
+      return NextResponse.json(
+        { error: "The list changed while you were editing. Reload before trying again." },
+        { status: 409 }
+      );
+    }
     const updatedList = [];
 
     for (const incoming of items) {
@@ -266,9 +277,7 @@ export async function PUT(req, { params }) {
       }
     }
 
-    if (updatedList.length === list.items.length) {
-      list.items = updatedList;
-    }
+    list.items = updatedList;
     await list.save();
 
     revalidatePath(`/lists/${id}`);

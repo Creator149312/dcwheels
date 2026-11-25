@@ -34,6 +34,16 @@ function getEntityHref(entity) {
   return `/${entity.type}/${entity.slug || encodeURIComponent(entity.externalId || entity.id || "")}`;
 }
 
+function getPostImages(post) {
+  const images = Array.isArray(post.images)
+    ? post.images.filter((image) => image?.image)
+    : [];
+  if (images.length > 0) return images;
+  return post.image
+    ? [{ image: post.image, imageVariants: post.imageVariants || null }]
+    : [];
+}
+
 /**
  * Helper to render post text with clickable hashtags (Threads/Facebook style)
  */
@@ -90,6 +100,7 @@ const PREVIEWABLE_ENTITY_TYPES = new Set(["anime", "movie", "game", "character"]
 function PostCard({ post, defaultOpenComments = false, currentContextId = null, currentCommunityId = null }) {
   const articleRef = useRef(null);
   const entityScrollerRef = useRef(null);
+  const imageScrollerRef = useRef(null);
   const { data: session, status: sessionStatus } = useSession();
   const openLoginPrompt = useLoginPrompt();
   const openPostComposer = usePostComposer();
@@ -103,7 +114,48 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
   const [isHidden, setIsHidden] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [canScrollImagesPrev, setCanScrollImagesPrev] = useState(false);
+  const [canScrollImagesNext, setCanScrollImagesNext] = useState(false);
   const [previewEntity, setPreviewEntity] = useState(null);
+  const postImages = getPostImages(post);
+  const activeImage = postImages[activeImageIndex] || postImages[0] || null;
+
+  const scrollToImage = (index) => {
+    const nextIndex = Math.max(0, Math.min(index, postImages.length - 1));
+    setActiveImageIndex(nextIndex);
+    const scroller = imageScrollerRef.current;
+    const target = scroller?.children[nextIndex];
+    if (scroller && target) {
+      const scrollerLeft = scroller.getBoundingClientRect().left;
+      const targetLeft = target.getBoundingClientRect().left;
+      scroller.scrollTo({
+        left: scroller.scrollLeft + targetLeft - scrollerLeft,
+        behavior: "smooth",
+      });
+    }
+  };
+
+  const updateImageCarousel = (scroller) => {
+    if (!scroller) return;
+    const scrollerLeft = scroller.getBoundingClientRect().left;
+    let nearestIndex = 0;
+    let nearestDistance = Infinity;
+    Array.from(scroller.children).forEach((child, index) => {
+      const distance = Math.abs(child.getBoundingClientRect().left - scrollerLeft);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestIndex = index;
+      }
+    });
+    setActiveImageIndex((currentIndex) =>
+      currentIndex === nearestIndex ? currentIndex : nearestIndex
+    );
+    setCanScrollImagesPrev(scroller.scrollLeft > 1);
+    setCanScrollImagesNext(
+      scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1
+    );
+  };
 
   // Preferred Name: Use authorName for display.
   // authorHandle is reserved for the unique URL slug/handle.
@@ -130,6 +182,19 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
     const timer = setTimeout(() => setIsExpired(true), delay);
     return () => clearTimeout(timer);
   }, [post.expiresAt]);
+
+  useEffect(() => {
+    const scroller = imageScrollerRef.current;
+    if (postImages.length < 2 || !scroller) {
+      setCanScrollImagesPrev(false);
+      setCanScrollImagesNext(false);
+      return;
+    }
+    setCanScrollImagesPrev(scroller.scrollLeft > 1);
+    setCanScrollImagesNext(
+      scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1
+    );
+  }, [postImages.length]);
 
   useEffect(() => {
     if (
@@ -374,29 +439,99 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
         )}
       </div>
 
-      {/* Image Uploaded to Post (Threads-style natural aspect ratio, height-capped without cropping) */}
-      {post.image && (
+      {postImages.length === 1 && (
         <div className="mb-3 px-4 sm:px-0">
           <button
             type="button"
-            onClick={() => setLightboxOpen(true)}
-            className="inline-block max-w-full rounded-2xl overflow-hidden border border-border/40 bg-muted/20 cursor-zoom-in focus:outline-none"
-            aria-label="Open image viewer"
+            onClick={() => {
+              setActiveImageIndex(0);
+              setLightboxOpen(true);
+            }}
+            className="flex max-w-full items-center justify-center overflow-hidden rounded-xl border border-border/40 bg-muted/20 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
+            aria-label="Open post image"
           >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={post.imageVariants?.md || post.imageVariants?.sm || post.image}
+              src={postImages[0].imageVariants?.md || postImages[0].imageVariants?.sm || postImages[0].image}
               srcSet={
-                post.imageVariants
-                  ? `${post.imageVariants.sm} 480w, ${post.imageVariants.md} 780w, ${post.imageVariants.lg} 1080w`
+                postImages[0].imageVariants
+                  ? `${postImages[0].imageVariants.sm} 480w, ${postImages[0].imageVariants.md} 780w, ${postImages[0].imageVariants.lg} 1080w`
                   : undefined
               }
               sizes="(max-width: 480px) 480px, (max-width: 780px) 780px, 1080px"
               alt="Post attachment"
-              className="block w-auto max-w-full h-auto max-h-[380px] sm:max-h-[460px] object-contain"
+              className="block h-auto max-h-[480px] w-auto max-w-full rounded-xl object-contain"
               loading="lazy"
               decoding="async"
             />
           </button>
+        </div>
+      )}
+
+      {postImages.length > 1 && (
+        <div className="relative group/post-images mb-3 px-4 sm:px-0">
+          <div
+            ref={imageScrollerRef}
+            onScroll={(event) => updateImageCarousel(event.currentTarget)}
+            className="flex snap-x snap-proximity gap-2 overflow-x-auto overscroll-x-contain scrollbar-hide"
+            style={{ scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}
+          >
+            {postImages.map((postImage, index) => (
+              <button
+                key={`${postImage.image}-${index}`}
+                type="button"
+                onClick={() => {
+                  setActiveImageIndex(index);
+                  setLightboxOpen(true);
+                }}
+                className="flex w-[76vw] max-w-[300px] shrink-0 snap-start aspect-[4/5] items-center justify-center overflow-hidden rounded-xl border border-border/40 bg-muted/30 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
+                aria-label={`Open image ${index + 1} of ${postImages.length}`}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={postImage.imageVariants?.md || postImage.imageVariants?.sm || postImage.image}
+                  srcSet={
+                    postImage.imageVariants
+                      ? `${postImage.imageVariants.sm} 480w, ${postImage.imageVariants.md} 780w, ${postImage.imageVariants.lg} 1080w`
+                      : undefined
+                  }
+                  sizes="(max-width: 480px) 76vw, 300px"
+                  alt={`Post attachment ${index + 1}`}
+                  className="h-full w-full object-contain"
+                  loading={index < 2 ? "eager" : "lazy"}
+                  decoding="async"
+                />
+              </button>
+            ))}
+          </div>
+
+          {canScrollImagesPrev && (
+            <button
+              type="button"
+              onClick={() => scrollToImage(activeImageIndex - 1)}
+              aria-label="Previous image"
+              className="absolute left-6 top-1/2 hidden -translate-y-1/2 rounded-full border border-border/70 bg-background/90 p-2 text-foreground shadow-sm opacity-70 transition hover:opacity-100 focus-visible:opacity-100 md:flex"
+            >
+              <ChevronLeft size={16} />
+            </button>
+          )}
+          {canScrollImagesNext && (
+            <button
+              type="button"
+              onClick={() => scrollToImage(activeImageIndex + 1)}
+              aria-label="Next image"
+              className="absolute right-6 top-1/2 hidden -translate-y-1/2 rounded-full border border-border/70 bg-background/90 p-2 text-foreground shadow-sm opacity-70 transition hover:opacity-100 focus-visible:opacity-100 md:flex"
+            >
+              <ChevronRight size={16} />
+            </button>
+          )}
+          <div
+            className="absolute bottom-3 right-6 rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-semibold tabular-nums text-white shadow-sm backdrop-blur-sm sm:right-3"
+            aria-label={`Image ${activeImageIndex + 1} of ${postImages.length}`}
+            aria-live="polite"
+          >
+            {activeImageIndex + 1}/{postImages.length}
+          </div>
         </div>
       )}
 
@@ -538,7 +673,7 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
       )}
 
       {/* OG Link Preview Card */}
-      {!post.image && !post.hasPoll && !post.contentRef && (!post.entities || post.entities.length === 0) && post.ogMeta && (
+      {postImages.length === 0 && !post.hasPoll && !post.contentRef && (!post.entities || post.entities.length === 0) && post.ogMeta && (
         <div className="px-4 sm:px-0 mb-4">
           <Link 
             href={post.ogMeta.url}
@@ -712,13 +847,16 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
         isInFeed={!defaultOpenComments}
       />
 
-      {lightboxOpen && post.image && (
+      {lightboxOpen && activeImage && (
         <PostMediaLightbox
           post={post}
-          imageUrl={post.imageVariants?.lg || post.imageVariants?.md || post.image}
+          images={postImages}
+          initialImageIndex={activeImageIndex}
+          onImageIndexChange={setActiveImageIndex}
+          imageUrl={activeImage.imageVariants?.lg || activeImage.imageVariants?.md || activeImage.image}
           srcSet={
-            post.imageVariants
-              ? `${post.imageVariants.sm} 480w, ${post.imageVariants.md} 780w, ${post.imageVariants.lg} 1080w`
+            activeImage.imageVariants
+              ? `${activeImage.imageVariants.sm} 480w, ${activeImage.imageVariants.md} 780w, ${activeImage.imageVariants.lg} 1080w`
               : undefined
           }
           commentCount={commentCount}

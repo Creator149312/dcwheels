@@ -6,7 +6,7 @@ import { sessionUser } from "@utils/SessionData";
 import { cookies } from "next/headers";
 import { checkRateLimit, getIpFromRequest } from "@lib/rateLimit";
 import { GUEST_COOKIE_NAME } from "@/middleware";
-import { computeHotScore, sumPollVotes } from "@lib/hotScore";
+import { refreshEntityHotScore } from "@lib/hotScore";
 
 /**
  * POST /api/post/[id]/vote
@@ -110,14 +110,7 @@ export async function POST(req, { params }) {
         return NextResponse.json({ message: "Option not found" }, { status: 404 });
       }
 
-      // Recompute and persist hotScore
-      const newHotScore = computeHotScore({
-        createdAt: updated.createdAt,
-        votes: sumPollVotes(updated.pollOptions),
-        likes: updated.likeCount || 0,
-        comments: updated.commentCount || 0,
-      });
-      Post.updateOne({ _id: id }, { $set: { hotScore: newHotScore } }).catch(() => {});
+      refreshEntityHotScore(Post, id).catch(() => {});
 
       return NextResponse.json({
         message: "Vote changed",
@@ -167,14 +160,7 @@ export async function POST(req, { params }) {
       return NextResponse.json({ message: "Option not found" }, { status: 404 });
     }
 
-    // Recompute and persist hotScore after vote increment
-    const newHotScore = computeHotScore({
-      createdAt: updated.createdAt,
-      votes: sumPollVotes(updated.pollOptions),
-      likes: updated.likeCount || 0,
-      comments: updated.commentCount || 0,
-    });
-    Post.updateOne({ _id: id }, { $set: { hotScore: newHotScore } }).catch(() => {});
+    refreshEntityHotScore(Post, id).catch(() => {});
 
     return NextResponse.json({
       message: "Vote recorded",

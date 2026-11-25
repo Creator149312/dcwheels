@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { evaluateListQuality } from "../lib/listIndexGate.js";
+import { calculateHotScore } from "../lib/hotScore.js";
 
 const { Schema, models } = mongoose;
 
@@ -177,6 +178,7 @@ const ListSchema = new Schema(
     commentCount: { type: Number, default: 0, min: 0 }, // denormalized from Comment; kept here for fast feed/page reads
     likeCount: { type: Number, default: 0, min: 0 }, // denormalized from Reaction; kept here for fast feed/page reads
     shareCount: { type: Number, default: 0, min: 0 },
+    lastEngagementAt: { type: Date, default: null },
 
     // SEO & Unified Routing
     slug: {
@@ -187,10 +189,9 @@ const ListSchema = new Schema(
     },
     indexed: { type: Boolean, default: false, index: true },
 
-    // Logarithmic Epoch-Based HotScore (createdAtSeconds + log10(points) * 43200)
     hotScore: {
       type: Number,
-      default: () => Math.floor(Date.now() / 1000),
+      default: () => calculateHotScore({ createdAt: new Date() }),
       index: true,
     },
   },

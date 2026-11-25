@@ -11,7 +11,7 @@ import { usePostComposer } from "@app/PostComposerProvider";
 import {
   Home,
   HomeIcon,
-  Compass,
+  Users,
   Plus,
   X,
   List,
@@ -22,7 +22,6 @@ import {
   Disc3,
   Bookmark,
   BookmarkIcon,
-  LayoutGrid,
 } from "lucide-react";
 
 // SearchBar brings debounce + API fetch logic — only needed on interaction.
@@ -74,7 +73,6 @@ export default function MobileNavChrome({ onToggleSidebar }) {
 
   const [isVisible, setIsVisible] = useState(true);
   const [createSheetOpen, setCreateSheetOpen] = useState(false);
-  const [libraryOpen, setLibraryOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const lastScrollYRef = useRef(0);
   const tickingRef = useRef(false);
@@ -120,15 +118,10 @@ export default function MobileNavChrome({ onToggleSidebar }) {
     setMounted(true);
   }, []);
 
-  // Close library sheet when navigating
-  useEffect(() => { 
-    setLibraryOpen(false); 
+  // Close create sheet when navigating
+  useEffect(() => {
     setCreateSheetOpen(false);
   }, [pathname]);
-
-  const isLibraryActive =
-    pathname.startsWith("/uwheels") ||
-    pathname.includes("/explore");
 
   return (
     <>
@@ -178,42 +171,6 @@ export default function MobileNavChrome({ onToggleSidebar }) {
           </div>
         </div>
       </div>
-
-      {/* ── Library sub-sheet ──────────────────────────────────────────── */}
-      {libraryOpen && (
-        <>
-          {/* Backdrop */}
-          <div
-            className="fixed inset-0 z-[65] bg-black/30 backdrop-blur-sm md:hidden"
-            onClick={() => setLibraryOpen(false)}
-          />
-          {/* Sheet */}
-          <div
-            className={`fixed bottom-12 left-0 right-0 z-[68] md:hidden bg-card border-t border-border rounded-t-2xl shadow-lg transition-transform duration-300`}
-            style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-          >
-            <div className="flex items-center justify-between px-4 pt-3 pb-2 border-b border-border">
-              <span className="text-sm font-bold text-foreground">{"Library"}</span>
-              <button
-                onClick={() => setLibraryOpen(false)}
-                className="p-1 rounded-full text-muted-foreground hover:text-foreground"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="flex flex-col py-1">
-              <Link
-                href="/explore"
-                className="flex items-center gap-3 px-5 py-3.5 text-sm font-semibold text-foreground hover:bg-muted active:bg-muted/70"
-                onClick={() => setLibraryOpen(false)}
-              >
-                <LayoutGrid size={20} className="text-primary" />
-                {"Explore"}
-              </Link>
-            </div>
-          </div>
-        </>
-      )}
 
       {/* ── Create sub-sheet ──────────────────────────────────────────── */}
       {createSheetOpen && (
@@ -300,20 +257,19 @@ export default function MobileNavChrome({ onToggleSidebar }) {
             icon={Home}
             activeIcon={HomeIcon}
             active={pathname === "/"}
-            onClick={() => { setLibraryOpen(false); setCreateSheetOpen(false); }}
+            onClick={() => { setCreateSheetOpen(false); }}
           />
 
           <BottomNavItem
-            href="/explore"
-            label="Explore"
-            icon={Compass}
-            active={pathname.startsWith("/explore")}
-            onClick={() => { setLibraryOpen(false); setCreateSheetOpen(false); }}
+            href="/communities"
+            label="Communities"
+            icon={Users}
+            active={pathname.startsWith("/communities")}
+            onClick={() => { setCreateSheetOpen(false); }}
           />
 
           <button
             onClick={() => {
-              setLibraryOpen(false);
               setCreateSheetOpen((v) => !v);
             }}
             className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-all ${
@@ -333,7 +289,7 @@ export default function MobileNavChrome({ onToggleSidebar }) {
             icon={Bookmark}
             activeIcon={BookmarkIcon}
             active={pathname.endsWith("/saved")}
-            onClick={() => { setLibraryOpen(false); setCreateSheetOpen(false); }}
+            onClick={() => { setCreateSheetOpen(false); }}
           />
 
           <BottomNavItem
@@ -342,7 +298,7 @@ export default function MobileNavChrome({ onToggleSidebar }) {
             icon={User}
             activeIcon={UserIcon}
             active={pathname.startsWith("/u/") || pathname.startsWith("/profile")}
-            onClick={() => { setLibraryOpen(false); setCreateSheetOpen(false); }}
+            onClick={() => { setCreateSheetOpen(false); }}
           />
         </div>
       </nav>

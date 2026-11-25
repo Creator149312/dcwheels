@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Zap, MoreVertical } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Loader2, RotateCcw, Share2, Zap, X } from "lucide-react";
 
 const DEFAULT_TIERS = [
   { key: "S", label: "S", color: "#EF4444" },
@@ -10,6 +10,7 @@ const DEFAULT_TIERS = [
   { key: "C", label: "C", color: "#10B981" },
   { key: "D", label: "D", color: "#3B82F6" },
 ];
+const EMPTY_LIST_ITEMS = [];
 
 export default function TierBoard({
   list,
@@ -17,17 +18,31 @@ export default function TierBoard({
   canEdit = undefined,
   onReorder,
   onSpinTier,
-  deleteItem,
+  isDirty = false,
+  onReset,
+  onPost,
+  isPosting = false,
 }) {
   const editable = canEdit !== undefined ? canEdit : isOwner;
   const tiers = list.tierConfig?.length ? list.tierConfig : DEFAULT_TIERS;
-  const items = list.items || [];
+  const items = list.items || EMPTY_LIST_ITEMS;
 
   const [draggedItemId, setDraggedItemId] = useState(null);
-  const [activeItemMenuId, setActiveItemMenuId] = useState(null);
-  // Mobile / Touch ergonomic Tap-to-Place state
   const [selectedItemId, setSelectedItemId] = useState(null);
   const [brokenImages, setBrokenImages] = useState(() => new Set());
+  const [isTouchPointer, setIsTouchPointer] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches
+  );
+  const [isTrayCollapsed, setIsTrayCollapsed] = useState(false);
+  const carouselRef = useRef(null);
+
+  useEffect(() => {
+    const pointerQuery = window.matchMedia("(pointer: coarse)");
+    const updatePointerType = () => setIsTouchPointer(pointerQuery.matches);
+    updatePointerType();
+    pointerQuery.addEventListener("change", updatePointerType);
+    return () => pointerQuery.removeEventListener("change", updatePointerType);
+  }, []);
 
   // Group items by tier
   const tieredItems = {};
@@ -43,31 +58,16 @@ export default function TierBoard({
       unrankedItems.push(item);
     }
   });
+  const selectedItem = items.find((item) => String(item._id) === selectedItemId);
+  const isDockVisible = editable && (unrankedItems.length > 0 || selectedItem || isDirty);
+  const showCarousel = unrankedItems.length > 0 && !isTrayCollapsed;
+  const dockPaddingClass = !isDockVisible
+    ? "pb-12"
+    : showCarousel
+    ? "pb-[calc(13rem+env(safe-area-inset-bottom))] md:pb-52"
+    : "pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-16";
 
-  const handleDragStart = (e, itemId) => {
-    if (!editable) return;
-    setDraggedItemId(itemId);
-    e.dataTransfer.setData("text/plain", itemId);
-    e.dataTransfer.effectAllowed = "move";
-  };
-
-  const handleDragOver = (e) => {
-    if (!editable) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-  };
-
-  const handleDrop = (e, targetTierKey) => {
-    if (!editable) return;
-    e.preventDefault();
-    const itemId = e.dataTransfer.getData("text/plain") || draggedItemId;
-    if (!itemId) return;
-
-    moveItemToTier(itemId, targetTierKey);
-    setDraggedItemId(null);
-  };
-
-  const moveItemToTier = (itemId, targetTierKey) => {
+  const moveItem = useCallback((itemId, targetTierKey) => {
     const updated = items.map((it) => {
       if (String(it._id) === String(itemId)) {
         return {
@@ -79,8 +79,54 @@ export default function TierBoard({
     });
 
     onReorder?.(updated);
-    setActiveItemMenuId(null);
     setSelectedItemId(null);
+  }, [items, onReorder]);
+
+  useEffect(() => {
+    if (!editable || !selectedItemId) return undefined;
+
+    const handleKeyDown = (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.matches("input, textarea, select, [contenteditable='true']")) {
+        return;
+      }
+      if (event.key === "Escape") {
+        setSelectedItemId(null);
+        return;
+      }
+      const tier = tiers.find((candidate) => candidate.key.toLowerCase() === event.key.toLowerCase());
+      if (tier) {
+        event.preventDefault();
+        moveItem(selectedItemId, tier.key);
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [editable, moveItem, selectedItemId, tiers]);
+
+  const handleDragStart = (e, itemId) => {
+    if (!editable || isTouchPointer) return;
+    setDraggedItemId(itemId);
+    e.dataTransfer.setData("text/plain", itemId);
+    e.dataTransfer.effectAllowed = "move";
+  };
+
+  const handleDragOver = (e) => {
+    if (!editable || isTouchPointer) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+  };
+
+  const handleDrop = (e, targetTierKey) => {
+    if (!editable || isTouchPointer) return;
+    e.preventDefault();
+    const itemId = e.dataTransfer.getData("text/plain") || draggedItemId;
+    if (!itemId) return;
+
+    moveItem(itemId, targetTierKey);
+    setDraggedItemId(null);
   };
 
   const handleImageError = (itemId) => {
@@ -91,7 +137,7 @@ export default function TierBoard({
     });
   };
 
-  const renderItemCard = (item) => {
+  const renderItemCard = (item, isCarouselCard = false) => {
     const itemIdStr = String(item._id);
     const isEntity = item.type === "entity";
     const isWord = item.type === "word";
@@ -105,23 +151,22 @@ export default function TierBoard({
     const thumbnail = !isImageBroken ? rawThumbnail : null;
     const initialLetter = (title || "?").charAt(0).toUpperCase();
 
-    const isMenuOpen = activeItemMenuId === itemIdStr;
     const isSelected = selectedItemId === itemIdStr;
 
     return (
       <div
         key={itemIdStr}
-        draggable={editable}
+        draggable={editable && !isTouchPointer}
         onDragStart={(e) => handleDragStart(e, itemIdStr)}
-        onClick={() => {
+        onClick={(e) => {
+          e.stopPropagation();
           if (!editable) return;
-          // Toggle selection for Tap-to-Place on mobile & desktop
           setSelectedItemId((prev) => (prev === itemIdStr ? null : itemIdStr));
-          setActiveItemMenuId(null);
+          setIsTrayCollapsed(false);
         }}
-        className={`relative group/card flex-shrink-0 w-20 sm:w-24 aspect-[3/4] rounded-xl overflow-hidden bg-card border shadow-xs transition-all select-none touch-manipulation ${
+        className={`relative group/card flex-shrink-0 ${isCarouselCard ? "w-[68px] md:w-[84px] snap-start" : "w-[52px] sm:w-24"} aspect-[3/4] rounded-xl overflow-hidden bg-card border shadow-xs transition-all select-none touch-manipulation ${
           isSelected
-            ? "ring-2 ring-primary border-primary scale-105 z-20 shadow-md"
+            ? "ring-2 ring-white border-white scale-95 z-20 shadow-md"
             : "border-border/80 hover:border-primary/50"
         } ${editable ? "cursor-pointer sm:cursor-grab active:cursor-grabbing" : ""}`}
       >
@@ -151,70 +196,18 @@ export default function TierBoard({
         )}
 
         {/* Caption Gradient */}
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-1.5 pt-4 pointer-events-none">
-          <p className="text-white text-[10px] sm:text-xs font-bold leading-tight line-clamp-2 text-center">
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent p-1.5 pt-4 pointer-events-none">
+          <p className={`text-white text-[10px] sm:text-xs font-bold leading-tight ${isCarouselCard ? "line-clamp-1" : "line-clamp-2"} text-center`}>
             {title}
           </p>
         </div>
 
-        {/* Move Button (Tap to pick tier) */}
-        {editable && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setActiveItemMenuId(isMenuOpen ? null : itemIdStr);
-            }}
-            className="absolute top-1 right-1 w-6 h-6 rounded-md bg-black/70 hover:bg-black text-white flex items-center justify-center opacity-80 sm:opacity-0 group-hover/card:opacity-100 transition-opacity z-10"
-            title="Move to tier"
-          >
-            <MoreVertical size={12} />
-          </button>
-        )}
-
-        {/* Tier Picker Popover Menu */}
-        {isMenuOpen && editable && (
-          <div
-            className="absolute inset-0 bg-background/95 backdrop-blur-sm z-30 p-1 flex flex-col justify-center gap-1 animate-in fade-in zoom-in-95 duration-100"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground text-center mb-0.5">
-              Set Tier:
-            </p>
-            <div className="grid grid-cols-2 gap-1">
-              {tiers.map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    moveItemToTier(item._id, t.key);
-                  }}
-                  className="px-1 py-1 rounded text-[10px] font-black text-white text-center shadow-xs hover:opacity-90 active:scale-95 transition-all"
-                  style={{ backgroundColor: t.color }}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                moveItemToTier(item._id, null);
-              }}
-              className="mt-1 px-1 py-0.5 rounded text-[9px] font-bold text-muted-foreground hover:bg-muted text-center"
-            >
-              Unranked
-            </button>
-          </div>
-        )}
       </div>
     );
   };
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className={`space-y-2 ${dockPaddingClass}`}>
       {/* Tier Board Matrix */}
       <div className="rounded-2xl border border-border/80 overflow-hidden shadow-sm bg-card/60">
         {tiers.map((tier, idx) => {
@@ -225,38 +218,42 @@ export default function TierBoard({
               key={tier.key}
               onDragOver={handleDragOver}
               onDrop={(e) => handleDrop(e, tier.key)}
-              className={`flex flex-col sm:flex-row min-h-[96px] sm:min-h-[110px] border-b border-border/60 last:border-b-0 ${
+              onClick={() => {
+                if (selectedItemId && editable) {
+                  moveItem(selectedItemId, tier.key);
+                }
+              }}
+              className={`flex min-h-[48px] sm:min-h-[56px] border-b border-border/60 last:border-b-0 ${
                 draggedItemId ? "hover:bg-primary/[0.03]" : ""
               }`}
             >
               {/* Left Header Tag */}
               <div
-                className="w-full sm:w-28 md:w-32 flex-shrink-0 flex sm:flex-col items-center justify-between sm:justify-center p-3 text-white font-black text-xl sm:text-2xl select-none shadow-inner"
+                className="w-16 sm:w-28 md:w-32 flex-shrink-0 flex flex-col items-center justify-center p-0.5 sm:p-1 text-white font-black text-xs sm:text-2xl text-center select-none shadow-inner"
                 style={{ backgroundColor: tier.color }}
               >
                 <span className="drop-shadow-sm">{tier.label}</span>
 
-                {/* Quick Pick this Tier Action Button */}
+                {/* Quick Pick this Tier */}
                 {rowItems.length > 0 && onSpinTier && (
                   <button
                     type="button"
-                    onClick={() => onSpinTier(rowItems, `${list.name} (${tier.label} Tier)`)}
-                    className="mt-0 sm:mt-1.5 px-2 py-0.5 rounded-full bg-black/40 hover:bg-black/60 text-white text-[10px] sm:text-xs font-bold tracking-tight inline-flex items-center gap-1 transition-all shadow-xs"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSpinTier(rowItems, `${list.name} (${tier.label} Tier)`);
+                    }}
+                    className="hidden sm:inline-flex mt-1 h-7 w-7 items-center justify-center rounded-full bg-black/40 text-white shadow-xs transition-colors hover:bg-black/60"
                     title={`Quick Pick from ${tier.label} tier`}
+                    aria-label={`Quick Pick from ${tier.label} tier`}
                   >
-                    <Zap size={10} className="fill-current" /> Quick Pick
+                    <Zap size={13} className="fill-current" />
                   </button>
                 )}
               </div>
 
               {/* Items Container for this Tier */}
               <div
-                onClick={() => {
-                  if (selectedItemId && editable) {
-                    moveItemToTier(selectedItemId, tier.key);
-                  }
-                }}
-                className={`flex-1 p-2 sm:p-3 flex flex-wrap gap-2 sm:gap-3 items-center min-h-[90px] transition-colors ${
+                className={`flex-1 p-0.5 sm:p-1 flex flex-wrap gap-1 items-center min-h-[48px] sm:min-h-[56px] transition-colors ${
                   selectedItemId
                     ? "bg-primary/[0.04] cursor-pointer ring-1 ring-inset ring-primary/20 hover:bg-primary/[0.08]"
                     : "bg-muted/10"
@@ -265,7 +262,7 @@ export default function TierBoard({
                 {rowItems.length > 0 ? (
                   rowItems.map((item) => renderItemCard(item))
                 ) : (
-                  <div className="w-full py-4 text-center text-xs text-muted-foreground/40 italic select-none">
+                  <div className="w-full py-1 text-center text-xs text-muted-foreground/40 italic select-none">
                     {selectedItemId
                       ? `👉 Tap here to place selected item in ${tier.label}`
                       : editable
@@ -285,16 +282,16 @@ export default function TierBoard({
         onDrop={(e) => handleDrop(e, null)}
         onClick={() => {
           if (selectedItemId && editable) {
-            moveItemToTier(selectedItemId, null);
+            moveItem(selectedItemId, null);
           }
         }}
-        className={`rounded-2xl border border-dashed p-4 transition-colors ${
+        className={`${editable ? "hidden " : ""}rounded-xl border border-dashed p-2 transition-colors ${
           selectedItemId
             ? "border-primary/40 bg-primary/[0.02] cursor-pointer hover:bg-primary/[0.05]"
             : "border-border bg-muted/20"
         }`}
       >
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center justify-between mb-1">
           <div className="flex items-center gap-2">
             <span className="w-1.5 h-4 bg-muted-foreground/50 rounded-full" />
             <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-muted-foreground">
@@ -310,7 +307,7 @@ export default function TierBoard({
           </span>
         </div>
 
-        <div className="flex flex-wrap gap-2.5 sm:gap-3 items-center min-h-[80px]">
+        <div className="flex flex-wrap gap-1.5 items-center min-h-[60px]">
           {unrankedItems.length > 0 ? (
             unrankedItems.map((item) => renderItemCard(item))
           ) : (
@@ -320,6 +317,115 @@ export default function TierBoard({
           )}
         </div>
       </div>
+      {isDockVisible && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(3rem+env(safe-area-inset-bottom))] z-40 md:bottom-0">
+          <div className="pointer-events-auto mx-auto w-full md:max-w-4xl">
+            <div className="border-t border-border bg-card/95 shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur-md md:rounded-t-2xl md:border">
+              <div className="flex h-11 items-center justify-between gap-2 px-3">
+                {selectedItem ? (
+                  <>
+                    <span className="shrink-0 text-xs font-semibold text-muted-foreground">Move to:</span>
+                    <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
+                      {tiers.map((tier) => (
+                        <button
+                          key={tier.key}
+                          type="button"
+                          onClick={() => moveItem(selectedItem._id, tier.key)}
+                          aria-label={`Move ${selectedItem.word || selectedItem.name} to Tier ${tier.label}`}
+                          title={`Move to Tier ${tier.label}`}
+                          style={{ backgroundColor: tier.color }}
+                          className="h-8 min-w-8 shrink-0 rounded-lg px-2 text-xs font-bold text-white active:scale-95"
+                        >
+                          {tier.label}
+                        </button>
+                      ))}
+                      {selectedItem.tier && tiers.some((tier) => tier.key === selectedItem.tier) && (
+                        <button
+                          type="button"
+                          onClick={() => moveItem(selectedItem._id, null)}
+                          aria-label="Move to Unranked"
+                          title="Move to Unranked"
+                          className="flex h-8 min-w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground active:scale-95"
+                        >
+                          <X size={15} />
+                        </button>
+                      )}
+                    </div>
+                  </>
+                ) : isDirty ? (
+                  <>
+                    <span className="truncate text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                      Unranked ({unrankedItems.length})
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={onReset}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      >
+                        <RotateCcw size={13} />
+                        <span>Reset</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onPost}
+                        disabled={isPosting}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-bold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {isPosting ? <Loader2 size={13} className="animate-spin" /> : <Share2 size={13} />}
+                        <span>Post My Ranking</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                      Unranked ({unrankedItems.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsTrayCollapsed((collapsed) => !collapsed)}
+                      aria-expanded={!isTrayCollapsed}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      {isTrayCollapsed ? "Show" : "Hide"}
+                      {isTrayCollapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {showCarousel && (
+                <div className="flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => carouselRef.current?.scrollBy({ left: -300, behavior: "smooth" })}
+                    aria-label="Scroll unranked items left"
+                    className="hidden h-10 w-9 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:flex"
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  <div
+                    ref={carouselRef}
+                    className="scrollbar-hide flex min-w-0 flex-1 snap-x snap-mandatory gap-1.5 overflow-x-auto px-2 py-2"
+                    style={{ scrollbarWidth: "none" }}
+                  >
+                    {unrankedItems.map((item) => renderItemCard(item, true))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => carouselRef.current?.scrollBy({ left: 300, behavior: "smooth" })}
+                    aria-label="Scroll unranked items right"
+                    className="hidden h-10 w-9 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:flex"
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

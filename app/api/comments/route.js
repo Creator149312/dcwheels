@@ -138,7 +138,7 @@ export async function POST(req) {
       if (entityType === "post") {
         const updated = await Post.findByIdAndUpdate(
           entityId,
-          { $inc: { commentCount: 1 } },
+          { $inc: { commentCount: 1 }, $set: { lastEngagementAt: new Date() } },
           { new: true, select: "userId commentCount title content" }
         ).lean();
         refreshEntityHotScore(Post, entityId).catch(() => {});
@@ -157,7 +157,7 @@ export async function POST(req) {
       } else if (entityType === "wheel" || entityType === "uwheel") {
         const updated = await Wheel.findByIdAndUpdate(
           entityId,
-          { $inc: { commentCount: 1 } },
+          { $inc: { commentCount: 1 }, $set: { lastEngagementAt: new Date() } },
           { new: true, select: "userId commentCount title urlEndpoint" }
         ).lean();
         refreshEntityHotScore(Wheel, entityId).catch(() => {});
@@ -176,7 +176,7 @@ export async function POST(req) {
       } else if (entityType === "list") {
         const updated = await UnifiedList.findByIdAndUpdate(
           entityId,
-          { $inc: { commentCount: 1 } },
+          { $inc: { commentCount: 1 }, $set: { lastEngagementAt: new Date() } },
           { new: true, select: "userId commentCount name slug" }
         ).lean();
         syncListIndexedState(entityId).catch(() => {});

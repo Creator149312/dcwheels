@@ -2,9 +2,13 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { connectMongoDB } from "@/lib/mongodb";
 import Tag from "@models/tag";
+import Community from "@models/community";
+import Follow from "@models/follow";
 import { getFeedItems } from "@/lib/feedService";
 import { resolveTagSlug } from "@components/actions/actions";
 import TagSpaceClient from "@components/TagSpaceClient";
+import FollowButton from "@components/FollowButton";
+import { Users, ArrowRight } from "lucide-react";
 
 // React.cache() deduplicates resolveTagSlug between generateMetadata and the
 // page body — without this every cold render (ISR miss or first visit) fires
@@ -120,6 +124,32 @@ export default async function TagDetailPage({ params }) {
   const display = tagDoc?.displayName ||
     canonical.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
+  // Check if an active Community corresponds to this tag slug or alias
+  let matchingCommunity = null;
+  try {
+    const communityDoc = await Community.findOne({
+      status: "active",
+      $or: [{ slug: canonical }, { aliases: canonical }],
+    })
+      .select("_id name slug description")
+      .lean();
+    if (communityDoc) {
+      const followerCount = await Follow.countDocuments({
+        entityType: "community",
+        entityId: communityDoc._id,
+      });
+      matchingCommunity = {
+        id: String(communityDoc._id),
+        name: communityDoc.name,
+        slug: communityDoc.slug,
+        description: communityDoc.description || "",
+        followerCount,
+      };
+    }
+  } catch (err) {
+    console.error(`Tag community lookup error for "${canonical}":`, err);
+  }
+
   // Unified feed logic
   const FEED_PAGE_SIZE = 8;
   let initialItems = [];
@@ -183,6 +213,34 @@ export default async function TagDetailPage({ params }) {
 
 
         </div>
+
+        {matchingCommunity && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
+            <Link
+              href={`/communities/${matchingCommunity.slug}`}
+              className="group flex items-center gap-3 min-w-0 flex-1"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                <Users className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="flex items-center gap-1.5 text-sm font-bold text-foreground group-hover:text-primary">
+                  <span className="truncate">{matchingCommunity.name} Community</span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                </span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {matchingCommunity.description || `Join the official ${matchingCommunity.name} fandom hub for wheels, posts, and tier lists.`}
+                </span>
+              </span>
+            </Link>
+            <FollowButton
+              entityType="community"
+              entityId={matchingCommunity.id}
+              initialCount={matchingCommunity.followerCount}
+              className="px-3 py-1 text-xs shrink-0"
+            />
+          </div>
+        )}
       </div>
 
       {/* ── Community Feed ───────────────────────────────────────────── */}

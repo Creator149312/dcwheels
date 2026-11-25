@@ -13,10 +13,10 @@ import { normalizeTag, validateCustomTopicTag } from "@lib/slug";
 import { inferActivityCommunityId, resolveActivityCommunityId } from "@lib/activityCommunity";
 import { checkRateLimit, getIpFromRequest, rateLimitResponse } from "@lib/rateLimit";
 import {
-  isValidImageUrl,
   validatePollOptions,
   normalizeImageVariants,
   normalizePostEntities,
+  validatePostImages,
 } from "@lib/postValidation";
 
 // Posts per minute that triggers a shadow-ban (rate limit)
@@ -50,6 +50,7 @@ export async function POST(req) {
       content = "",
       image = null,
       imageVariants = null,
+      images,
       contentRef = null,
       entities = null,
       communityId,
@@ -60,6 +61,13 @@ export async function POST(req) {
       ogMeta = null,
       quotedPostId = null,
     } = body;
+
+    const imageValidation = validatePostImages(images, image, imageVariants);
+    if (imageValidation.error) {
+      return NextResponse.json({ message: imageValidation.error }, { status: 400 });
+    }
+    const normalizedImages = imageValidation.images;
+    const primaryImage = normalizedImages[0] || null;
 
     const communityResult = await resolveActivityCommunityId(communityId);
     if (communityResult.error) {
@@ -91,16 +99,9 @@ export async function POST(req) {
       return NextResponse.json({ message: safetyCheck.error }, { status: 400 });
     }
 
-    if (hasPoll && image) {
+    if (hasPoll && normalizedImages.length > 0) {
       return NextResponse.json(
         { message: "Choose either an image or a poll for a post, not both." },
-        { status: 400 }
-      );
-    }
-
-    if (image && !isValidImageUrl(image)) {
-      return NextResponse.json(
-        { message: "Post image must be a valid URL" },
         { status: 400 }
       );
     }
@@ -297,8 +298,9 @@ export async function POST(req) {
       authorName: user.name || "Someone",
       authorHandle: user.username || null,
       content: masterText,
-      image: image || null,
-      imageVariants: normalizeImageVariants(imageVariants, image),
+      image: primaryImage?.image || null,
+      imageVariants: primaryImage?.imageVariants || null,
+      images: normalizedImages,
       contentRef: finalContentRef || null,
       entities: finalEntities,
       ...(resolvedCommunityId ? { communityId: resolvedCommunityId } : {}),

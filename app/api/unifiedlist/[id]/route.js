@@ -20,6 +20,7 @@ export async function GET(req, { params }) {
 
   try {
     const { id } = params;
+    const editRequested = new URL(req.url).searchParams.get("edit") === "1";
 
     // Fetch the list first, then gate access:
     // - Owner always allowed
@@ -33,6 +34,13 @@ export async function GET(req, { params }) {
         { error: "List not found or access denied" },
         { status: 404 }
       );
+    }
+
+    if (editRequested) {
+      const requestingUserId = await sessionUserId();
+      if (!requestingUserId || String(requestingUserId) !== String(list.userId)) {
+        return NextResponse.json({ error: "Only the list owner can edit this list." }, { status: 403 });
+      }
     }
 
     if (!list.isPublic) {
@@ -83,9 +91,9 @@ export async function GET(req, { params }) {
       })),
     };
 
-    const headers = list.isPublic
-      ? { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300" }
-      : { "Cache-Control": "private, no-store" };
+    const headers = editRequested || !list.isPublic
+      ? { "Cache-Control": "private, no-store" }
+      : { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300" };
 
     return NextResponse.json({ list: formatted }, { status: 200, headers });
   } catch (err) {
@@ -111,10 +119,23 @@ export async function PUT(req, { params }) {
 
     // ✅ 2. Parse body
     const body = await req.json();
-    const { name, description, tags, format, tierConfig, communityId, relatedTopics } = body;
+    const { name, description, tags, format, tierConfig, communityId, relatedTopics, items, expectedUpdatedAt } = body;
 
-    if (!name && !description && !tags && !format && !tierConfig && communityId === undefined && relatedTopics === undefined) {
+    if (!name && !description && !tags && !format && !tierConfig && communityId === undefined && relatedTopics === undefined && items === undefined) {
       return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
+    }
+
+    if (items !== undefined) {
+      if (!Array.isArray(items) || items.length > 250) {
+        return NextResponse.json({ error: "Items must be an array of at most 250 entries." }, { status: 400 });
+      }
+      if (!expectedUpdatedAt) {
+        return NextResponse.json({ error: "Reload the list before saving edits." }, { status: 400 });
+      }
+      const itemsSafety = validateListItemsSafety(items);
+      if (!itemsSafety.isSafe) {
+        return NextResponse.json({ error: itemsSafety.error }, { status: 400 });
+      }
     }
 
     // Tier 1 Content Safety Gate (Write-Time Hard Reject)
@@ -134,6 +155,13 @@ export async function PUT(req, { params }) {
       return NextResponse.json(
         { error: "List not found or access denied" },
         { status: 404 }
+      );
+    }
+
+    if (items !== undefined && new Date(expectedUpdatedAt).getTime() !== new Date(list.updatedAt).getTime()) {
+      return NextResponse.json(
+        { error: "This list changed while you were editing. Reload it and reapply your changes." },
+        { status: 409 }
       );
     }
 
@@ -230,7 +258,83 @@ export async function PUT(req, { params }) {
       list.tierConfig = tierConfig;
     }
 
-    await list.save();
+    let removedItemImages = [];
+    if (items !== undefined) {
+      const updatedItems = [];
+      const seenItemIds = new Set();
+      for (const [index, incoming] of items.entries()) {
+        if (!incoming || !["word", "entity"].includes(incoming.type)) {
+          return NextResponse.json({ error: "Each item must be a word or catalog entity." }, { status: 400 });
+        }
+
+        const existing = incoming._id ? list.items.id(String(incoming._id)) : null;
+        if (incoming._id && (!existing || seenItemIds.has(String(incoming._id)))) {
+          return NextResponse.json({ error: "An item no longer belongs to this list. Reload and try again." }, { status: 409 });
+        }
+        if (incoming._id) seenItemIds.add(String(incoming._id));
+
+        const imageField = incoming.type === "word" ? incoming.wordData : incoming.image;
+        if (typeof imageField === "string" && imageField.startsWith("data:")) {
+          return NextResponse.json({ error: "Upload item images before saving the list." }, { status: 400 });
+        }
+
+        if (incoming.type === "word") {
+          const word = typeof incoming.word === "string" ? incoming.word.trim() : "";
+          if (!word) return NextResponse.json({ error: "Each custom item needs a name." }, { status: 400 });
+          updatedItems.push({
+            _id: existing?._id,
+            type: "word",
+            word: word.slice(0, 300),
+            wordData: incoming.wordData ?? existing?.wordData ?? "",
+            status: ["want", "in-progress", "done"].includes(incoming.status) ? incoming.status : "want",
+            tier: incoming.tier ? String(incoming.tier).trim() : null,
+            rank: Number.isFinite(incoming.rank) ? incoming.rank : (format === "ranked" || list.format === "ranked" ? index + 1 : null),
+            addedAt: existing?.addedAt || new Date(),
+          });
+        } else {
+          if (!incoming.entityType || incoming.entityId == null || !incoming.name || !incoming.slug) {
+            return NextResponse.json({ error: "Catalog items need a type, id, name, and slug." }, { status: 400 });
+          }
+          updatedItems.push({
+            _id: existing?._id,
+            type: "entity",
+            entityType: incoming.entityType,
+            entityId: incoming.entityId,
+            name: String(incoming.name).trim().slice(0, 200),
+            slug: String(incoming.slug).trim(),
+            image: incoming.image ?? existing?.image ?? "",
+            status: ["want", "in-progress", "done"].includes(incoming.status) ? incoming.status : "want",
+            tier: incoming.tier ? String(incoming.tier).trim() : null,
+            rank: Number.isFinite(incoming.rank) ? incoming.rank : (format === "ranked" || list.format === "ranked" ? index + 1 : null),
+            addedAt: existing?.addedAt || new Date(),
+          });
+        }
+      }
+      const retainedImageUrls = new Set(updatedItems.filter((item) => item.type === "word").map((item) => item.wordData));
+      removedItemImages = [...new Set(list.items
+        .filter((item) => item.type === "word" && typeof item.wordData === "string" && item.wordData.includes(".blob.vercel-storage.com"))
+        .map((item) => item.wordData)
+        .filter((url) => !retainedImageUrls.has(url)))];
+      list.items = updatedItems;
+    }
+
+    if (items !== undefined) {
+      list.$where = { updatedAt: new Date(expectedUpdatedAt) };
+    }
+    try {
+      await list.save();
+    } catch (saveError) {
+      if (items !== undefined && saveError.name === "DocumentNotFoundError") {
+        return NextResponse.json(
+          { error: "This list changed while you were editing. Reload it and reapply your changes." },
+          { status: 409 }
+        );
+      }
+      throw saveError;
+    }
+    if (removedItemImages.length > 0) {
+      cleanupBlobAssets(removedItemImages).catch((error) => console.warn("Blob cleanup failed after list edit:", error));
+    }
 
     // Re-evaluate quality gate on update (e.g. description lengthened or generic title changed)
     await syncListIndexedState(list._id);

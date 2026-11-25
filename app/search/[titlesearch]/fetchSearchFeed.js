@@ -161,6 +161,18 @@ async function searchPostsUncached(rawQuery, { limit = 20, skip = 0, matchedTopi
             lg: r.imageVariants.lg || null,
           }
         : null,
+      images: (Array.isArray(r.images) ? r.images : [])
+        .filter((image) => image?.image)
+        .map((image) => ({
+          image: image.image,
+          imageVariants: image.imageVariants
+            ? {
+                sm: image.imageVariants.sm || null,
+                md: image.imageVariants.md || null,
+                lg: image.imageVariants.lg || null,
+              }
+            : null,
+        })),
       contentRef: r.contentRef || null,
       entities:
         Array.isArray(r.entities) && r.entities.length > 0

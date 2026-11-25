@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { 
   X, 
@@ -14,6 +14,7 @@ import {
 import toast from "react-hot-toast";
 import { compressImage } from "@utils/imageCompression";
 import { normalizeTag } from "@lib/slug";
+import { MAX_POST_IMAGES } from "@lib/postValidation";
 import AboutTopicPicker from "@components/AboutTopicPicker";
 import CharProgressRing from "@components/CharProgressRing";
 
@@ -61,11 +62,21 @@ export default function InlineQuickComposer({
   );
   const [selectedTags, setSelectedTags] = useState([]);
 
-  // Photo state (supports eager background upload on selection)
-  const [imagePreview, setImagePreview] = useState(initialImageDataUrl || "");
-  const [imageUploading, setImageUploading] = useState(Boolean(initialImageDataUrl));
-  const [uploadedMainImage, setUploadedMainImage] = useState(null);
-  const mainUploadPromiseRef = useRef(null);
+  // Post images upload eagerly while the user finishes composing.
+  const [postImages, setPostImages] = useState(() =>
+    initialImageDataUrl
+      ? [{
+          id: "initial-image",
+          image: initialImageDataUrl,
+          preview: initialImageDataUrl,
+          imageVariants: null,
+          uploading: true,
+        }]
+      : []
+  );
+  const [imagePreparing, setImagePreparing] = useState(false);
+  const postImageUploadPromisesRef = useRef({});
+  const isImageBusy = imagePreparing || postImages.some((image) => image.uploading);
   const fileInputRef = useRef(null);
 
   // Poll state (defaults to 2-way VS comparison)
@@ -78,6 +89,51 @@ export default function InlineQuickComposer({
   const pollUploadPromisesRef = useRef({});
 
   const textareaRef = useRef(null);
+
+  const uploadImageDataUrl = useCallback(async (dataUrl, uploadMode) => {
+    const res = await fetch("/api/post/upload-image", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dataUrl, mode: uploadMode }),
+    });
+    if (!res.ok) return null;
+    return res.json();
+  }, []);
+
+  const startPostImageUpload = useCallback((image, shouldUpdate = () => true) => {
+    const uploadPromise = uploadImageDataUrl(image.image, "post")
+      .then((data) => {
+        if (!data?.url) throw new Error("Image upload failed.");
+        if (shouldUpdate()) {
+          setPostImages((prev) =>
+            prev.map((current) =>
+              current.id === image.id
+                ? {
+                    ...current,
+                    image: data.url,
+                    imageVariants: data.variants || null,
+                    uploading: false,
+                  }
+                : current
+            )
+          );
+        }
+        return data;
+      })
+      .catch((uploadError) => {
+        if (shouldUpdate()) {
+          setPostImages((prev) =>
+            prev.map((current) =>
+              current.id === image.id ? { ...current, uploading: false } : current
+            )
+          );
+          setError(`Image upload failed: ${uploadError.message}`);
+        }
+        return null;
+      });
+    postImageUploadPromisesRef.current[image.id] = uploadPromise;
+    return uploadPromise;
+  }, [uploadImageDataUrl]);
 
   // Auto-focus textarea, handle Escape, & handle modal body scroll-locking
   useEffect(() => {
@@ -112,27 +168,20 @@ export default function InlineQuickComposer({
   useEffect(() => {
     if (!initialImageDataUrl) return;
     let cancelled = false;
-    setImagePreview(initialImageDataUrl);
-    setImageUploading(true);
-    setUploadedMainImage(null);
-
-    const uploadPromise = uploadImageDataUrl(initialImageDataUrl, "post")
-      .then((data) => {
-        if (!cancelled && data?.url) {
-          setUploadedMainImage({ url: data.url, variants: data.variants || null });
-        }
-        return data;
-      })
-      .catch(() => null)
-      .finally(() => {
-        if (!cancelled) setImageUploading(false);
-      });
-    mainUploadPromiseRef.current = uploadPromise;
+    const image = {
+      id: "initial-image",
+      image: initialImageDataUrl,
+      preview: initialImageDataUrl,
+      imageVariants: null,
+      uploading: true,
+    };
+    setPostImages([image]);
+    startPostImageUpload(image, () => !cancelled);
 
     return () => {
       cancelled = true;
     };
-  }, [initialImageDataUrl]);
+  }, [initialImageDataUrl, startPostImageUpload]);
 
   // Adjust textarea height automatically & persist draft
   const handleTextChange = (e) => {
@@ -152,57 +201,76 @@ export default function InlineQuickComposer({
     }
   };
 
-  const uploadImageDataUrl = async (dataUrl, uploadMode) => {
-    const res = await fetch("/api/post/upload-image", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dataUrl, mode: uploadMode }),
-    });
-    if (!res.ok) return null;
-    return res.json();
-  };
-
-  // Image handling for main post (eager background upload)
+  // Image handling for the post (eager background uploads)
   const handleMainImageSelect = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
     setError("");
 
     if (hasPoll) {
       setError("Posts can include an image or a poll, but not both.");
+      e.target.value = "";
       return;
     }
 
-    try {
-      setImageUploading(true);
-      setUploadedMainImage(null);
-      const compressed = await compressImage(file, {
-        maxSizeMB: 0.8,
-        maxWidthOrHeight: 1200,
-        useWebWorker: true,
-      });
+    const availableSlots = MAX_POST_IMAGES - postImages.length;
+    if (availableSlots <= 0) {
+      setError(`Posts can have at most ${MAX_POST_IMAGES} images.`);
+      e.target.value = "";
+      return;
+    }
 
-      const reader = new FileReader();
-      reader.onload = (uploadEvent) => {
-        const dataUrl = uploadEvent.target.result;
-        setImagePreview(dataUrl);
-        const uploadPromise = uploadImageDataUrl(dataUrl, "post")
-          .then((data) => {
-            if (data?.url) {
-              setUploadedMainImage({ url: data.url, variants: data.variants || null });
-            }
-            return data;
-          })
-          .catch(() => null)
-          .finally(() => {
-            setImageUploading(false);
+    let failureMessage = files.length > availableSlots
+      ? `You can add up to ${MAX_POST_IMAGES} images. Only the first ${availableSlots} selected image${availableSlots === 1 ? "" : "s"} will be added.`
+      : "";
+    const preparedImages = [];
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+    const acceptedFiles = files.slice(0, availableSlots);
+
+    try {
+      setImagePreparing(true);
+      for (const file of acceptedFiles) {
+        if (!allowedTypes.includes(file.type)) {
+          failureMessage ||= "Only JPG, PNG, and WEBP images are allowed.";
+          continue;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          failureMessage ||= "Each image must be less than 5MB.";
+          continue;
+        }
+
+        try {
+          const compressed = await compressImage(file, {
+            maxSizeMB: 0.8,
+            maxWidthOrHeight: 1200,
+            useWebWorker: true,
           });
-        mainUploadPromiseRef.current = uploadPromise;
-      };
-      reader.readAsDataURL(compressed);
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(compressed);
+          });
+          preparedImages.push({
+            id: `post-image-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            image: dataUrl,
+            preview: dataUrl,
+            imageVariants: null,
+            uploading: true,
+          });
+        } catch (preparationError) {
+          failureMessage ||= `Image preparation failed: ${preparationError.message}`;
+        }
+      }
+
+      setPostImages((prev) => [...prev, ...preparedImages].slice(0, MAX_POST_IMAGES));
+      preparedImages.forEach((image) => startPostImageUpload(image));
+      setError(failureMessage);
     } catch (err) {
-      setError("Image preparation failed: " + err.message);
-      setImageUploading(false);
+      setError(`Image preparation failed: ${err.message}`);
+    } finally {
+      setImagePreparing(false);
+      e.target.value = "";
     }
   };
 
@@ -295,6 +363,11 @@ export default function InlineQuickComposer({
       return;
     }
 
+    if (isImageBusy) {
+      setError("Wait for image uploads to finish before posting.");
+      return;
+    }
+
     if (hasPoll) {
       const filled = pollOptions.filter((o) => o.text?.trim());
       if (filled.length < 2) {
@@ -311,9 +384,8 @@ export default function InlineQuickComposer({
 
     // Snapshot current state before closing the modal
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const snapshotImagePreview = imagePreview;
-    const snapshotUploadedMain = uploadedMainImage;
-    const snapshotMainPromise = mainUploadPromiseRef.current;
+    const snapshotPostImages = postImages.map((image) => ({ ...image }));
+    const snapshotPostImagePromises = { ...postImageUploadPromisesRef.current };
     const snapshotPollOptions = hasPoll
       ? pollOptions.filter((o) => o.text?.trim()).map((o) => ({ ...o }))
       : [];
@@ -353,8 +425,12 @@ export default function InlineQuickComposer({
             id: tempId,
             isOptimistic: true,
             content: trimmed,
-            image: snapshotUploadedMain?.url || snapshotImagePreview || null,
-            imageVariants: snapshotUploadedMain?.variants || null,
+            images: snapshotPostImages.map(({ image, imageVariants }) => ({
+              image,
+              imageVariants: imageVariants || null,
+            })),
+            image: snapshotPostImages[0]?.image || null,
+            imageVariants: snapshotPostImages[0]?.imageVariants || null,
             hasPoll,
             pollOptions: hasPoll
               ? snapshotPollOptions.map((o, idx) => ({
@@ -381,18 +457,30 @@ export default function InlineQuickComposer({
     if (onClose) onClose();
 
     try {
-      // 2. Resolve main image (already uploaded eagerly, or await in-flight upload)
-      let uploadedImage = snapshotUploadedMain?.url || null;
-      let uploadedVariants = snapshotUploadedMain?.variants || null;
-      if (!uploadedImage && snapshotImagePreview && snapshotImagePreview.startsWith("data:")) {
-        const upData = snapshotMainPromise
-          ? await snapshotMainPromise
-          : await uploadImageDataUrl(snapshotImagePreview, "post");
-        if (upData?.url) {
-          uploadedImage = upData.url;
-          uploadedVariants = upData.variants || null;
-        }
-      }
+      // 2. Resolve post images (already uploaded eagerly, or await in-flight uploads)
+      const finalPostImages = await Promise.all(
+        snapshotPostImages.map(async (postImage) => {
+          if (!postImage.image.startsWith("data:")) {
+            return {
+              image: postImage.image,
+              imageVariants: postImage.imageVariants || null,
+            };
+          }
+
+          const pendingUpload = snapshotPostImagePromises[postImage.id];
+          const uploadData = pendingUpload
+            ? (await pendingUpload) || await uploadImageDataUrl(postImage.image, "post")
+            : await uploadImageDataUrl(postImage.image, "post");
+          if (!uploadData?.url) {
+            throw new Error("One or more post images could not be uploaded.");
+          }
+          return {
+            image: uploadData.url,
+            imageVariants: uploadData.variants || null,
+          };
+        })
+      );
+      const primaryImage = finalPostImages[0] || null;
 
       // 3. Resolve poll option images in parallel
       let finalPollOptions = snapshotPollOptions;
@@ -422,8 +510,9 @@ export default function InlineQuickComposer({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           content: trimmed,
-          image: uploadedImage,
-          imageVariants: uploadedVariants,
+          images: finalPostImages,
+          image: primaryImage?.image || null,
+          imageVariants: primaryImage?.imageVariants || null,
           hasPoll,
           pollOptions: hasPoll ? finalPollOptions : [],
           tags,
@@ -450,8 +539,9 @@ export default function InlineQuickComposer({
               realPost: {
                 _id: id,
                 id: id,
-                image: uploadedImage,
-                imageVariants: uploadedVariants,
+                images: finalPostImages,
+                image: primaryImage?.image || null,
+                imageVariants: primaryImage?.imageVariants || null,
                 pollOptions: hasPoll
                   ? finalPollOptions.map((o) => ({ ...o, voteCount: 0 }))
                   : [],
@@ -600,7 +690,7 @@ export default function InlineQuickComposer({
               onKeyDown={(e) => {
                 if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                   e.preventDefault();
-                  if (!imageUploading && text.trim()) {
+                  if (!isImageBusy && text.trim()) {
                     handleSubmit();
                   }
                 }
@@ -611,33 +701,42 @@ export default function InlineQuickComposer({
               className="w-full bg-transparent resize-none border-none outline-none text-sm sm:text-[15px] font-normal text-foreground placeholder:text-muted-foreground/60 leading-relaxed"
             />
 
-        {/* Main Single Photo Preview (natural aspect ratio, height-capped without cropping) */}
-        {imagePreview && (
-          <div className="relative mt-2 inline-block max-w-full rounded-xl overflow-hidden border border-border bg-muted/40">
-            <img
-              src={imagePreview}
-              alt="Preview"
-              className="block w-auto max-w-full h-auto max-h-72 object-contain"
-            />
-            {imageUploading && (
-              <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-                <Loader2 className="animate-spin text-white" size={24} />
-              </div>
-            )}
-            {!imageUploading && (
-              <button
-                type="button"
-                onClick={() => {
-                  setImagePreview("");
-                  setUploadedMainImage(null);
-                  mainUploadPromiseRef.current = null;
-                }}
-                className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/70 hover:bg-destructive text-white flex items-center justify-center transition"
-                aria-label="Remove image"
-              >
-                <X size={14} />
-              </button>
-            )}
+        {postImages.length > 0 && (
+          <div className="mt-2">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[11px] text-muted-foreground">
+                {postImages.length}/{MAX_POST_IMAGES} images
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {postImages.map((postImage, index) => (
+                <div
+                  key={postImage.id}
+                  className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-lg overflow-hidden border border-border bg-muted/40"
+                >
+                  <img
+                    src={postImage.preview}
+                    alt={`Post image ${index + 1}`}
+                    className="w-full h-full object-cover"
+                  />
+                  {postImage.uploading && (
+                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
+                      <Loader2 className="animate-spin text-white" size={20} />
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPostImages((prev) => prev.filter((image) => image.id !== postImage.id))
+                    }
+                    className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 hover:bg-destructive text-white flex items-center justify-center transition"
+                    aria-label={`Remove image ${index + 1}`}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -812,29 +911,32 @@ export default function InlineQuickComposer({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif"
+            accept="image/jpeg,image/png,image/webp"
+            multiple
             className="hidden"
             onChange={handleMainImageSelect}
           />
           <button
             type="button"
-            disabled={hasPoll}
+            disabled={hasPoll || postImages.length >= MAX_POST_IMAGES || imagePreparing}
             onClick={() => fileInputRef.current?.click()}
             className={`p-2 rounded-full min-w-[36px] min-h-[36px] flex items-center justify-center hover:bg-muted active:scale-95 transition ${
-              hasPoll ? "opacity-30 cursor-not-allowed" : "text-emerald-500 hover:text-emerald-600"
+              hasPoll || postImages.length >= MAX_POST_IMAGES || imagePreparing
+                ? "opacity-30 cursor-not-allowed"
+                : "text-emerald-500 hover:text-emerald-600"
             }`}
-            title="Attach Photo"
-            aria-label="Attach Photo"
+            title={postImages.length >= MAX_POST_IMAGES ? `Maximum ${MAX_POST_IMAGES} images` : "Attach photos"}
+            aria-label="Attach photos"
           >
             <ImageIcon size={18} />
           </button>
 
           <button
             type="button"
-            disabled={!!imagePreview}
+            disabled={postImages.length > 0}
             onClick={() => setHasPoll(!hasPoll)}
             className={`p-2 rounded-full min-w-[36px] min-h-[36px] flex items-center justify-center hover:bg-muted active:scale-95 transition ${
-              imagePreview ? "opacity-30 cursor-not-allowed" : "text-pink-500 hover:text-pink-600"
+              postImages.length > 0 ? "opacity-30 cursor-not-allowed" : "text-pink-500 hover:text-pink-600"
             } ${hasPoll ? "bg-pink-500/15" : ""}`}
             title="Add Compare / VS Poll"
             aria-label="Add Compare / VS Poll"
@@ -850,7 +952,7 @@ export default function InlineQuickComposer({
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={imageUploading || !text.trim()}
+            disabled={isImageBusy || !text.trim()}
             className="px-4 py-1.5 rounded-full bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 shadow-xs active:scale-95"
           >
             Post

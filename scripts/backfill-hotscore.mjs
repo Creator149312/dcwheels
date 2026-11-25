@@ -10,6 +10,7 @@
 
 import "dotenv/config";
 import mongoose from "mongoose";
+import { calculateHotScore, sumPollVotes } from "../lib/hotScore.js";
 
 const MONGODB_URI = process.env.MONGODB_URI;
 if (!MONGODB_URI) {
@@ -17,89 +18,99 @@ if (!MONGODB_URI) {
   process.exit(1);
 }
 
-const EPOCH_BOOST_SECONDS = 43200; // 12h per 10x engagement
+const BATCH_SIZE = 500;
+const MAX_PASSES = 5;
 
-function computeHotScore({ createdAt, votes = 0, likes = 0, comments = 0 }) {
-  const dateMs =
-    createdAt instanceof Date
-      ? createdAt.getTime()
-      : new Date(createdAt || Date.now()).getTime();
-  const createdSec = Math.floor((Number.isNaN(dateMs) ? Date.now() : dateMs) / 1000);
-
-  const points =
-    Math.max(0, Number(votes) || 0) * 1 +
-    Math.max(0, Number(likes) || 0) * 2 +
-    Math.max(0, Number(comments) || 0) * 4;
-
-  const boostSec =
-    points > 0 ? Math.round(Math.log10(points + 1) * EPOCH_BOOST_SECONDS) : 0;
-
-  return createdSec + boostSec;
+function createSnapshotFilter(doc, fields) {
+  const filter = { _id: doc._id };
+  for (const field of fields) {
+    filter[field] = doc[field] === undefined ? { $exists: false } : doc[field];
+  }
+  return filter;
 }
 
-async function backfillCollection(db, collectionName, isPost = false) {
+async function backfillCollection(db, collectionName, { isPost = false, isList = false } = {}) {
   const col = db.collection(collectionName);
-  const cursor = col.find(
-    {},
-    {
-      projection: {
-        _id: 1,
-        createdAt: 1,
-        likeCount: 1,
-        commentCount: 1,
-        ...(isPost ? { pollOptions: 1 } : {}),
-      },
-    }
-  );
+  const snapshotFields = [
+    "createdAt",
+    "updatedAt",
+    "lastEngagementAt",
+    "likeCount",
+    "commentCount",
+    ...(isPost ? ["pollOptions"] : []),
+    ...(isList ? ["forkCount"] : []),
+  ];
 
-  let ops = [];
-  let totalUpdated = 0;
+  for (let pass = 1; pass <= MAX_PASSES; pass += 1) {
+    const cursor = col.find(
+      {},
+      {
+        projection: {
+          _id: 1,
+          ...Object.fromEntries(snapshotFields.map((field) => [field, 1])),
+        },
+      }
+    );
+    let ops = [];
+    let attempted = 0;
+    let matched = 0;
 
-  for await (const doc of cursor) {
-    const votes = isPost && Array.isArray(doc.pollOptions)
-      ? doc.pollOptions.reduce((sum, o) => sum + (Number(o?.voteCount) || 0), 0)
-      : 0;
-
-    const hotScore = computeHotScore({
-      createdAt: doc.createdAt || doc._id.getTimestamp(),
-      votes,
-      likes: doc.likeCount || 0,
-      comments: doc.commentCount || 0,
-    });
-
-    ops.push({
-      updateOne: {
-        filter: { _id: doc._id },
-        update: { $set: { hotScore } },
-      },
-    });
-
-    if (ops.length >= 500) {
-      await col.bulkWrite(ops, { ordered: false });
-      totalUpdated += ops.length;
+    const flush = async () => {
+      if (ops.length === 0) return;
+      const result = await col.bulkWrite(ops, { ordered: false });
+      attempted += ops.length;
+      matched += result.matchedCount;
       ops = [];
+    };
+
+    for await (const doc of cursor) {
+      const hotScore = calculateHotScore({
+        createdAt: doc.createdAt || doc._id.getTimestamp(),
+        lastEngagementAt: doc.lastEngagementAt,
+        likes: doc.likeCount,
+        pollVotes: isPost ? sumPollVotes(doc.pollOptions) : 0,
+        comments: doc.commentCount,
+        listRemixes: isList ? doc.forkCount : 0,
+      });
+
+      ops.push({
+        updateOne: {
+          filter: createSnapshotFilter(doc, snapshotFields),
+          update: { $set: { hotScore } },
+        },
+      });
+
+      if (ops.length >= BATCH_SIZE) {
+        await flush();
+      }
     }
+
+    await flush();
+    const conflicts = attempted - matched;
+    console.log(
+      `Pass ${pass}: matched ${matched}/${attempted} documents in '${collectionName}'` +
+        (conflicts ? ` (${conflicts} changed during backfill; retrying)` : "")
+    );
+    if (conflicts === 0) return;
   }
 
-  if (ops.length > 0) {
-    await col.bulkWrite(ops, { ordered: false });
-    totalUpdated += ops.length;
-  }
-
-  console.log(`✅ Backfilled ${totalUpdated} documents in '${collectionName}'`);
+  throw new Error(
+    `Backfill could not stabilize '${collectionName}' after ${MAX_PASSES} passes`
+  );
 }
 
 async function run() {
   console.log("🔌 Connecting to MongoDB...");
   await mongoose.connect(MONGODB_URI);
-  const db = mongoose.connection.db;
-
-  await backfillCollection(db, "posts", true);
-  await backfillCollection(db, "wheels", false);
-  await backfillCollection(db, "unifiedlists", false);
-
-  await mongoose.disconnect();
-  console.log("🎉 HotScore backfill complete!");
+  try {
+    const db = mongoose.connection.db;
+    await backfillCollection(db, "posts", { isPost: true });
+    await backfillCollection(db, "wheels");
+    await backfillCollection(db, "unifiedlists", { isList: true });
+    console.log("🎉 HotScore backfill complete!");
+  } finally {
+    await mongoose.disconnect();
+  }
 }
 
 run().catch((err) => {

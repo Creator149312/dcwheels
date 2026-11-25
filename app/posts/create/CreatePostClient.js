@@ -8,6 +8,7 @@ import Link from "next/link";
 import { compressImage } from "@utils/imageCompression";
 import { getListUrl } from "@utils/UrlHandler";
 import { normalizeTag } from "@lib/slug";
+import { MAX_POST_IMAGES } from "@lib/postValidation";
 import Image from "next/image";
 import AboutTopicPicker, { resolveCommunityByParam } from "@components/AboutTopicPicker";
 import CharProgressRing from "@components/CharProgressRing";
@@ -71,11 +72,13 @@ async function uploadImageWithRetry(dataUrl, mode, { retries = 2, onProgress } =
 }
 
 // Collect every image that still needs to be uploaded to Blob.
-function collectPendingUploads({ imagePreview, pollOptions, hasPoll }) {
+function collectPendingUploads({ postImages, pollOptions, hasPoll }) {
   const uploads = [];
-  if (imagePreview && imagePreview.startsWith("data:")) {
-    uploads.push({ type: "main", mode: "post", source: imagePreview });
-  }
+  postImages.forEach((image, index) => {
+    if (image.image?.startsWith("data:")) {
+      uploads.push({ type: "post", mode: "post", index, source: image.image });
+    }
+  });
   if (hasPoll) {
     pollOptions.forEach((opt, idx) => {
       if (opt.image?.startsWith("data:")) {
@@ -112,9 +115,7 @@ function CreatePostForm() {
   const { data: session, status } = useSession();
   
   const [text, setText] = useState("");
-  const [image, setImage] = useState("");
-  const [imageVariants, setImageVariants] = useState(null);
-  const [imagePreview, setImagePreview] = useState("");
+  const [postImages, setPostImages] = useState([]);
   const [imageUploading, setImageUploading] = useState(false);
   const imageInputRef = useRef(null);
   const [hasPoll, setHasPoll] = useState(false);
@@ -127,6 +128,8 @@ function CreatePostForm() {
   const communityParam = searchParams.get("community");
   const [communityId, setCommunityId] = useState(undefined);
   const [wasOriginallyPublic, setWasOriginallyPublic] = useState(false);
+  const image = postImages[0]?.image || "";
+  const imagePreview = postImages[0]?.preview || image;
 
   // Pre-fill community from ?community=slug-or-id if not editing an existing post
   useEffect(() => {
@@ -257,9 +260,16 @@ function CreatePostForm() {
             const post = await res.json();
             setText(post.content);
             setCommunityId(post.communityId ? String(post.communityId) : null);
-            setImage(post.image || "");
-            setImageVariants(post.imageVariants || null);
-            setImagePreview(post.image || "");
+            const savedImages = Array.isArray(post.images) && post.images.length > 0
+              ? post.images
+              : post.image
+              ? [{ image: post.image, imageVariants: post.imageVariants }]
+              : [];
+            setPostImages(savedImages.map((savedImage) => ({
+              image: savedImage.image || "",
+              imageVariants: savedImage.imageVariants || null,
+              preview: savedImage.image || "",
+            })));
             setHasPoll(post.hasPoll || false);
             if (post.hasPoll && post.pollOptions) {
               setPollOptions(
@@ -399,8 +409,9 @@ function CreatePostForm() {
 
       setText(spinText);
       const finalImage = customShareCard || spinImage || "";
-      setImage(finalImage);
-      setImagePreview(finalImage);
+      setPostImages(finalImage
+        ? [{ image: finalImage, imageVariants: null, preview: finalImage }]
+        : []);
 
       // Re-anchor entities to the fresh spin result
       const freshEntities = [];
@@ -590,61 +601,74 @@ function CreatePostForm() {
   }, []);
 
   const handleImageSelect = useCallback(async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setError("");
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
 
     if (hasPoll) {
-      setError("Choose either an image or a poll for a post, not both.");
+      setError("Choose either images or a poll for a post, not both.");
       if (imageInputRef.current) imageInputRef.current.value = "";
       return;
     }
 
+    const availableSlots = MAX_POST_IMAGES - postImages.length;
+    if (availableSlots <= 0) {
+      setError(`Posts can have at most ${MAX_POST_IMAGES} images.`);
+      if (imageInputRef.current) imageInputRef.current.value = "";
+      return;
+    }
+
+    let failureMessage = files.length > availableSlots
+      ? `You can add up to ${MAX_POST_IMAGES} images. Only the first ${availableSlots} selected image${availableSlots === 1 ? "" : "s"} will be added.`
+      : "";
+    const acceptedFiles = files.slice(0, availableSlots);
+    const preparedImages = [];
     const maxSizeBytes = 5 * 1024 * 1024;
     const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
 
-    if (!allowedTypes.includes(file.type)) {
-      setError("Only JPG, PNG, and WEBP images are allowed.");
-      return;
-    }
-
-    if (file.size > maxSizeBytes) {
-      setError("Image raw file size must be less than 5MB.");
-      return;
-    }
-
     setImageUploading(true);
     try {
-      const compressed = await compressImage(file, {
-        maxSizeMB: 1,
-        maxWidthOrHeight: 1200,
-        useWebWorker: true,
-      });
+      for (const file of acceptedFiles) {
+        if (!allowedTypes.includes(file.type)) {
+          failureMessage ||= "Only JPG, PNG, and WEBP images are allowed.";
+          continue;
+        }
+        if (file.size > maxSizeBytes) {
+          failureMessage ||= "Each image must be less than 5MB.";
+          continue;
+        }
 
-      const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(compressed);
-      });
+        try {
+          const compressed = await compressImage(file, {
+            maxSizeMB: 1,
+            maxWidthOrHeight: 1200,
+            useWebWorker: true,
+          });
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(compressed);
+          });
+          preparedImages.push({
+            image: dataUrl,
+            imageVariants: null,
+            preview: dataUrl,
+          });
+        } catch (err) {
+          failureMessage ||= `Image preparation failed: ${err.message}`;
+        }
+      }
 
-      setImagePreview(dataUrl);
-      setImage("");
-    } catch (err) {
-      setError("Image preparation failed: " + err.message);
-      setImagePreview("");
-      setImage("");
+      setPostImages((prev) => [...prev, ...preparedImages].slice(0, MAX_POST_IMAGES));
+      setError(failureMessage);
     } finally {
       setImageUploading(false);
       if (imageInputRef.current) imageInputRef.current.value = "";
     }
-  }, [hasPoll]);
+  }, [hasPoll, postImages.length]);
 
-  const handleRemoveImage = useCallback(() => {
-    setImage("");
-    setImageVariants(null);
-    setImagePreview("");
+  const handleRemoveImage = useCallback((index) => {
+    setPostImages((prev) => prev.filter((_, currentIndex) => currentIndex !== index));
     if (imageInputRef.current) imageInputRef.current.value = "";
   }, []);
 
@@ -663,8 +687,13 @@ function CreatePostForm() {
       return;
     }
 
-    if (hasPoll && image) {
-      setError("Posts can include text with an image or a poll, but not both together.");
+    if (imageUploading) {
+      setError("Wait for image preparation to finish before posting.");
+      return;
+    }
+
+    if (hasPoll && postImages.length > 0) {
+      setError("Posts can include text with images or a poll, but not both together.");
       return;
     }
 
@@ -703,23 +732,25 @@ function CreatePostForm() {
     let didNavigate = false;
 
     try {
-      let finalImageUrl = image || null;
-      let finalImageVariants = imageVariants || null;
+      let finalPostImages = postImages.map(({ image: imageUrl, imageVariants: variants }) => ({
+        image: imageUrl,
+        imageVariants: variants,
+      }));
       let finalPollOptions = [...pollOptions];
 
-      const pending = collectPendingUploads({ imagePreview, pollOptions, hasPoll });
+      const pending = collectPendingUploads({ postImages, pollOptions, hasPoll });
 
       if (pending.length > 0) {
         setUploadStage(`Uploading ${pending.length} image${pending.length > 1 ? "s" : ""}...`);
         let completed = 0;
 
-        await mapLimit(pending, 3, async (item) => {
+        const uploadedImages = await mapLimit(pending, 3, async (item) => {
           const result = await uploadImageWithRetry(item.source, item.mode, {
             retries: 2,
             onProgress: ({ status, attempt }) => {
               if (status === "uploading" && attempt > 0) {
                 setUploadStage(
-                  `Retrying ${item.type === "main" ? "main" : "poll"} image upload (${attempt}/2)...`
+                  `Retrying ${item.type === "post" ? `image ${item.index + 1}` : "poll"} upload (${attempt}/2)...`
                 );
               }
             },
@@ -727,12 +758,15 @@ function CreatePostForm() {
 
           completed += 1;
           setUploadProgress(Math.round((completed / pending.length) * 100));
+          return { item, result };
+        });
 
-          if (item.type === "main") {
-            finalImageUrl = result.url;
-            finalImageVariants = result.variants || { sm: result.url, md: result.url, lg: result.url };
-            setImage(finalImageUrl);
-            setImageVariants(finalImageVariants);
+        uploadedImages.forEach(({ item, result }) => {
+          if (item.type === "post") {
+            finalPostImages[item.index] = {
+              image: result.url,
+              imageVariants: result.variants || { sm: result.url, md: result.url, lg: result.url },
+            };
           } else {
             finalPollOptions[item.index] = {
               ...finalPollOptions[item.index],
@@ -742,11 +776,13 @@ function CreatePostForm() {
           }
         });
 
+        setPostImages(finalPostImages.map((postImage) => ({
+          ...postImage,
+          preview: postImage.image,
+        })));
         setPollOptions(finalPollOptions);
-      } else if (!imagePreview) {
-        finalImageUrl = null;
-        finalImageVariants = null;
       }
+      const primaryImage = finalPostImages[0] || null;
 
       // Multi-entity array from DestinationSelector (or internal link detected)
       const isInternal = ogMeta?.internalId && (ogMeta.type === "wheel" || ogMeta.type === "list");
@@ -767,8 +803,9 @@ function CreatePostForm() {
 
       const payload = {
         content: rawText,
-        image: finalImageUrl,
-        imageVariants: finalImageVariants,
+        image: primaryImage?.image || null,
+        imageVariants: primaryImage?.imageVariants || null,
+        images: finalPostImages,
         contentRef: finalContentRef,
         entities: finalEntities,
         hasPoll,
@@ -785,7 +822,7 @@ function CreatePostForm() {
         tags: extractedTags,
         isPublic,
         communityId,
-        ogMeta: !image && !hasPoll && !isInternal ? ogMeta : null,
+        ogMeta: finalPostImages.length === 0 && !hasPoll && !isInternal ? ogMeta : null,
         ...(!postId && (quotedPost?._id || quotedPost?.postId)
           ? { quotedPostId: String(quotedPost._id || quotedPost.postId) }
           : {}),
@@ -928,7 +965,7 @@ function CreatePostForm() {
                 onKeyDown={(e) => {
                   if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                     e.preventDefault();
-                    if (!loading && (text.trim() || image) && text.length <= 600) {
+                    if (!loading && (text.trim() || postImages.length > 0) && text.length <= 600) {
                       e.currentTarget.form?.requestSubmit();
                     }
                   }
@@ -972,30 +1009,45 @@ function CreatePostForm() {
               )}
 
               <div className="space-y-4 mt-2 empty:hidden">
-                {imagePreview && (
-                  <div className="relative w-full rounded-2xl overflow-hidden border border-border bg-muted mt-3">
-                    <Image
-                      src={imagePreview}
-                      alt="Post image preview"
-                      width={600}
-                      height={400}
-                      className="w-full max-h-80 object-cover"
-                    />
-                    {imageUploading && (
-                      <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-                        <Loader2 className="animate-spin text-white" size={28} />
-                      </div>
-                    )}
-                    {!imageUploading && (
+                {postImages.length > 0 && (
+                  <div className="mt-3">
+                    <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
+                      <span>Attached images</span>
+                      <span>{postImages.length}/{MAX_POST_IMAGES}</span>
+                    </div>
+                    <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
+                      {postImages.map((postImage, index) => (
+                        <div
+                          key={index}
+                          className="relative h-40 w-32 shrink-0 overflow-hidden rounded-xl border border-border bg-muted"
+                        >
+                          <Image
+                            src={postImage.preview || postImage.image}
+                            alt={`Post image ${index + 1}`}
+                            width={256}
+                            height={320}
+                            className="h-full w-full object-cover"
+                          />
+                          <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-white">
+                            {index + 1}
+                          </span>
+                          {imageUploading ? (
+                            <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+                              <Loader2 className="animate-spin text-white" size={24} />
+                            </div>
+                          ) : (
                       <button
                         type="button"
-                        onClick={handleRemoveImage}
-                        className="absolute top-3 right-3 bg-black/60 hover:bg-black/80 text-white rounded-full p-1.5 transition shadow-sm backdrop-blur-sm"
-                        aria-label="Remove image"
+                              onClick={() => handleRemoveImage(index)}
+                              className="absolute right-2 top-2 rounded-full bg-black/60 p-1.5 text-white shadow-sm backdrop-blur-sm transition hover:bg-black/80"
+                              aria-label={`Remove image ${index + 1}`}
                       >
-                        <X size={16} />
+                              <X size={14} />
                       </button>
-                    )}
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
 
@@ -1209,7 +1261,8 @@ function CreatePostForm() {
           <input
             ref={imageInputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif"
+            accept="image/jpeg,image/png,image/webp"
+            multiple
             className="hidden"
             onChange={handleImageSelect}
           />
@@ -1219,31 +1272,33 @@ function CreatePostForm() {
               <button
                 type="button"
                 onClick={() => imageInputRef.current?.click()}
-                disabled={hasPoll}
+                disabled={hasPoll || imageUploading || postImages.length >= MAX_POST_IMAGES}
                 className={`p-2 rounded-full transition tooltip-trigger flex items-center gap-1.5 ${
-                  hasPoll
+                  hasPoll || imageUploading || postImages.length >= MAX_POST_IMAGES
                     ? "text-muted-foreground/40 cursor-not-allowed"
                     : "text-primary hover:bg-primary/10"
                 }`}
-                title="Add Image"
+                title={`Add images (up to ${MAX_POST_IMAGES})`}
               >
                 <ImageIcon size={20} />
-                <span className="sr-only sm:not-sr-only sm:text-xs font-semibold">Image</span>
+                <span className="sr-only sm:not-sr-only sm:text-xs font-semibold">
+                  {postImages.length > 0 ? `Images ${postImages.length}/${MAX_POST_IMAGES}` : "Images"}
+                </span>
               </button>
               
               <button
                 type="button"
                 onClick={() => {
-                  if (!hasPoll && imagePreview) {
+                  if (!hasPoll && postImages.length > 0) {
                     setError("Choose either an image or a poll for a post, not both.");
                     return;
                   }
                   setHasPoll(!hasPoll);
                 }}
-                disabled={!hasPoll && !!imagePreview}
+                disabled={!hasPoll && postImages.length > 0}
                 className={`p-2 rounded-full transition flex items-center gap-1.5 
                   ${hasPoll ? "text-primary bg-primary/10" : ""}
-                  ${!hasPoll && imagePreview ? "text-muted-foreground/40 cursor-not-allowed" : "text-primary hover:bg-primary/10"}`}
+                  ${!hasPoll && postImages.length > 0 ? "text-muted-foreground/40 cursor-not-allowed" : "text-primary hover:bg-primary/10"}`}
                 title="Add Poll"
               >
                 <BarChart2 size={20} />
@@ -1251,9 +1306,9 @@ function CreatePostForm() {
               </button>
             </div>
 
-            {(hasPoll || imagePreview) && (
+            {(hasPoll || postImages.length > 0) && (
               <p className="text-[11px] text-muted-foreground/75">
-                Posts can include text with one attachment type: image or poll.
+                Posts can include text with up to {MAX_POST_IMAGES} images or one poll.
               </p>
             )}
             

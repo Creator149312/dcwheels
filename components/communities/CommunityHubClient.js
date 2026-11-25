@@ -9,6 +9,7 @@ import {
   Layers,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Check,
   Share2,
   Filter,
@@ -52,6 +53,7 @@ function formatFollowerCount(count) {
 
 function SubjectCarousel({ subjects = [] }) {
   const scrollRef = useRef(null);
+  const [expanded, setExpanded] = useState(false);
   const [arrows, setArrows] = useState({ left: false, right: false });
 
   const updateArrows = () => {
@@ -64,6 +66,7 @@ function SubjectCarousel({ subjects = [] }) {
   };
 
   useEffect(() => {
+    if (!expanded) return;
     updateArrows();
     const timer = setTimeout(updateArrows, 120);
     window.addEventListener("resize", updateArrows);
@@ -74,7 +77,7 @@ function SubjectCarousel({ subjects = [] }) {
       el?.removeEventListener("scroll", updateArrows);
       clearTimeout(timer);
     };
-  }, [subjects]);
+  }, [subjects, expanded]);
 
   const scroll = (dir) => {
     if (!scrollRef.current) return;
@@ -88,81 +91,88 @@ function SubjectCarousel({ subjects = [] }) {
   if (!subjects.length) return null;
 
   return (
-    <section className="py-4 border-b border-border/70" aria-labelledby="community-subjects-title">
-      <div className="flex items-center justify-between mb-2.5">
-        <h2
-          id="community-subjects-title"
-          className="text-xs font-bold uppercase tracking-wider text-muted-foreground"
-        >
-          Subjects ({subjects.length})
-        </h2>
-      </div>
+    <section className="pb-3" aria-labelledby="community-subjects-title">
+      <button
+        type="button"
+        id="community-subjects-title"
+        onClick={() => setExpanded((prev) => !prev)}
+        aria-expanded={expanded}
+        className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/70 px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:border-primary/40 hover:text-foreground transition-colors"
+      >
+        <span>Browse subjects · {subjects.length}</span>
+        <ChevronDown
+          size={14}
+          className={`transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}
+        />
+      </button>
 
-      <div className="relative group">
-        {arrows.left && (
-          <button
-            type="button"
-            onClick={() => scroll("left")}
-            aria-label="Scroll subjects left"
-            className="hidden md:flex absolute -left-2.5 top-1/2 -translate-y-1/2 z-10 h-8 w-8 items-center justify-center rounded-full border border-border bg-card/95 text-foreground shadow-md backdrop-blur-xs hover:bg-primary hover:text-primary-foreground transition-colors"
+      {expanded && (
+        <div className="relative group mt-3">
+          {arrows.left && (
+            <button
+              type="button"
+              onClick={() => scroll("left")}
+              aria-label="Scroll subjects left"
+              className="hidden md:flex absolute -left-2.5 top-1/2 -translate-y-1/2 z-10 h-8 w-8 items-center justify-center rounded-full border border-border bg-card/95 text-foreground shadow-md backdrop-blur-xs hover:bg-primary hover:text-primary-foreground transition-colors"
+            >
+              <ChevronLeft size={16} />
+            </button>
+          )}
+
+          <div
+            ref={scrollRef}
+            className="flex gap-2.5 overflow-x-auto pb-1 scroll-smooth snap-x [&::-webkit-scrollbar]:hidden"
+            style={{ scrollbarWidth: "none" }}
           >
-            <ChevronLeft size={16} />
-          </button>
-        )}
+            {subjects.map((subj) => {
+              const Icon = TYPE_ICONS[subj.type] || Tv;
+              return (
+                <Link
+                  key={subj.id}
+                  href={subj.path}
+                  className="snap-start shrink-0 w-24 sm:w-28 rounded-xl border border-border/60 bg-card/70 hover:bg-card hover:border-primary/40 overflow-hidden transition-all group/card flex flex-col"
+                >
+                  <div className="relative aspect-[3/4] w-full bg-muted overflow-hidden">
+                    {subj.cover ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={subj.cover}
+                        alt={subj.title}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover group-hover/card:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-muted-foreground/60">
+                        <Icon size={20} />
+                      </div>
+                    )}
+                    <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white backdrop-blur-xs">
+                      {subj.type}
+                    </span>
+                  </div>
+                  <div className="p-2">
+                    <p className="text-[11px] font-semibold leading-tight text-foreground line-clamp-2 group-hover/card:text-primary transition-colors">
+                      {subj.title}
+                    </p>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
 
-        <div
-          ref={scrollRef}
-          className="flex gap-2.5 overflow-x-auto pb-1 scroll-smooth snap-x [&::-webkit-scrollbar]:hidden"
-          style={{ scrollbarWidth: "none" }}
-        >
-          {subjects.map((subj) => {
-            const Icon = TYPE_ICONS[subj.type] || Tv;
-            return (
-              <Link
-                key={subj.id}
-                href={subj.path}
-                className="snap-start shrink-0 w-24 sm:w-28 rounded-xl border border-border/60 bg-card/70 hover:bg-card hover:border-primary/40 overflow-hidden transition-all group/card flex flex-col"
-              >
-                <div className="relative aspect-[3/4] w-full bg-muted overflow-hidden">
-                  {subj.cover ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={subj.cover}
-                      alt={subj.title}
-                      loading="lazy"
-                      decoding="async"
-                      className="h-full w-full object-cover group-hover/card:scale-105 transition-transform duration-300"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-muted-foreground/60">
-                      <Icon size={20} />
-                    </div>
-                  )}
-                  <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white backdrop-blur-xs">
-                    {subj.type}
-                  </span>
-                </div>
-                <div className="p-2">
-                  <p className="text-[11px] font-semibold leading-tight text-foreground line-clamp-2 group-hover/card:text-primary transition-colors">
-                    {subj.title}
-                  </p>
-                </div>
-              </Link>
-            );
-          })}
+          {arrows.right && (
+            <button
+              type="button"
+              onClick={() => scroll("right")}
+              aria-label="Scroll subjects right"
+              className="hidden md:flex absolute -right-2.5 top-1/2 -translate-y-1/2 z-10 h-8 w-8 items-center justify-center rounded-full border border-border bg-card/95 text-foreground shadow-md backdrop-blur-xs hover:bg-primary hover:text-primary-foreground transition-colors"
+            >
+              <ChevronRight size={16} />
+            </button>
+          )}
         </div>
-
-        {arrows.right && (
-          <button
-            type="button"
-            onClick={() => scroll("right")}
-            aria-label="Scroll subjects right"
-            className="hidden md:flex absolute -right-2.5 top-1/2 -translate-y-1/2 z-10 h-8 w-8 items-center justify-center rounded-full border border-border bg-card/95 text-foreground shadow-md backdrop-blur-xs hover:bg-primary hover:text-primary-foreground transition-colors"
-          >
-            <ChevronRight size={16} />
-          </button>
-        )}
-      </div>
+      )}
     </section>
   );
 }

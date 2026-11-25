@@ -10,12 +10,24 @@ import { updateTagCounts } from "@lib/tagUpdateHelper";
 import { resolveActivityCommunityId } from "@lib/activityCommunity";
 import {
   validatePollOptions,
-  normalizeImageVariants,
   normalizePostEntities,
+  validatePostImages,
 } from "@lib/postValidation";
 
 const POST_API_PROJECTION =
-  "userId content hasTruncation authorName authorHandle authorImage title image imageVariants ogMeta quotedPost contentRef entities communityId hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount quoteCount shareCount tags sourceUrl expiresAt";
+  "userId content hasTruncation authorName authorHandle authorImage title image imageVariants images ogMeta quotedPost contentRef entities communityId hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount quoteCount shareCount tags sourceUrl expiresAt";
+
+function getPostImageUrls(post) {
+  const images = Array.isArray(post.images) && post.images.length > 0
+    ? post.images
+    : post.image
+    ? [{ image: post.image, imageVariants: post.imageVariants }]
+    : [];
+  return [...new Set(
+    images.flatMap((image) => [image.image, ...Object.values(image.imageVariants || {})])
+      .filter((url) => typeof url === "string" && url)
+  )];
+}
 
 /**
  * GET /api/post/[id]
@@ -82,7 +94,7 @@ export async function GET(req, { params }) {
  * PATCH /api/post/[id]
  *
  * Updates an existing post. Only the post author may edit their own post.
- * Supports updating: content, image, hasPoll, pollOptions, tags, isPublic.
+ * Supports updating: content, images, hasPoll, pollOptions, tags, isPublic.
  */
 export async function PATCH(req, { params }) {
   try {
@@ -92,17 +104,31 @@ export async function PATCH(req, { params }) {
     }
 
     const { id } = params;
-    const { content, image, imageVariants, contentRef, entities, communityId, hasPoll, pollOptions, tags, isPublic, ogMeta } = await req.json();
+    const {
+      content,
+      image,
+      imageVariants,
+      images,
+      contentRef,
+      entities,
+      communityId,
+      hasPoll,
+      pollOptions,
+      tags,
+      isPublic,
+      ogMeta,
+    } = await req.json();
 
     await connectMongoDB();
 
     const post = await Post.findById(id)
       .setOptions({ includeExpired: true })
-      .select("userId authorName isDeleted isPublic shadowBanned tags communityId hasPoll image pollOptions contentRef entities");
+      .select("userId authorName isDeleted isPublic shadowBanned tags communityId hasPoll image imageVariants images pollOptions contentRef entities");
 
     if (!post) {
       return NextResponse.json({ message: "Post not found" }, { status: 404 });
     }
+    const previousImageUrls = getPostImageUrls(post);
 
     if (post.isDeleted) {
       return NextResponse.json({ message: "Post has been deleted" }, { status: 410 });
@@ -149,8 +175,24 @@ export async function PATCH(req, { params }) {
 
     // Validate poll & image mutual exclusivity against merged state
     const nextHasPoll = hasPoll !== undefined ? Boolean(hasPoll) : Boolean(post.hasPoll);
-    const nextImage = image !== undefined ? image : post.image;
-    if (nextHasPoll && nextImage) {
+    const existingImages = Array.isArray(post.images) && post.images.length > 0
+      ? post.images
+      : post.image
+      ? [{ image: post.image, imageVariants: post.imageVariants }]
+      : [];
+    const nextImagesInput = images !== undefined
+      ? images
+      : image !== undefined
+      ? image
+        ? [{ image, imageVariants }]
+        : []
+      : existingImages;
+    const imageValidation = validatePostImages(nextImagesInput);
+    if (imageValidation.error) {
+      return NextResponse.json({ message: imageValidation.error }, { status: 400 });
+    }
+    const normalizedImages = imageValidation.images;
+    if (nextHasPoll && normalizedImages.length > 0) {
       return NextResponse.json(
         { message: "Posts cannot have both image and poll" },
         { status: 400 }
@@ -180,9 +222,11 @@ export async function PATCH(req, { params }) {
 
     // Apply updates directly onto the Mongoose document so pre/post-save hooks run
     if (content !== undefined) post.content = content.trim();
-    if (image !== undefined) post.image = image || null;
-    if (imageVariants !== undefined) {
-      post.imageVariants = normalizeImageVariants(imageVariants, image);
+    if (images !== undefined || image !== undefined) {
+      const primaryImage = normalizedImages[0] || null;
+      post.images = normalizedImages;
+      post.image = primaryImage?.image || null;
+      post.imageVariants = primaryImage?.imageVariants || null;
     }
     if (hasPoll !== undefined) post.hasPoll = hasPoll;
     if (pollOptions !== undefined && hasPoll !== false) {
@@ -247,6 +291,16 @@ export async function PATCH(req, { params }) {
 
     await post.save();
 
+    if (images !== undefined || image !== undefined) {
+      const currentImageUrls = new Set(getPostImageUrls(post));
+      const removedImageUrls = previousImageUrls.filter((url) => !currentImageUrls.has(url));
+      if (removedImageUrls.length > 0) {
+        cleanupBlobAssets(removedImageUrls).catch((err) =>
+          console.error("Delayed cleanup failed for removed post images:", err)
+        );
+      }
+    }
+
     revalidateTag(`profile-${post.userId}`);
     revalidatePath(`/posts/${id}`);
 
@@ -269,7 +323,7 @@ export async function DELETE(req, { params }) {
 
     const post = await Post.findById(id)
       .setOptions({ includeExpired: true })
-      .select("userId authorName isDeleted isPublic shadowBanned hasPoll image tags quotedPost")
+      .select("userId authorName isDeleted isPublic shadowBanned hasPoll image imageVariants images tags quotedPost")
       .lean();
 
     if (!post) {
@@ -308,10 +362,11 @@ export async function DELETE(req, { params }) {
       await PostVote.deleteMany({ postId: id });
     }
 
-    // Clean up post image if it's on Vercel Blob
-    if (post.image && post.image.includes(".blob.vercel-storage.com")) {
-      cleanupBlobAssets(post.image).catch(err => 
-        console.error("Delayed cleanup failed for post image:", err)
+    // Clean up post image variants if they're on Vercel Blob.
+    const postImageUrls = getPostImageUrls(post);
+    if (postImageUrls.length > 0) {
+      cleanupBlobAssets(postImageUrls).catch((err) =>
+        console.error("Delayed cleanup failed for post images:", err)
       );
     }
 

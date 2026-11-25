@@ -10,6 +10,7 @@ import { syncListIndexedState } from "@lib/listIndexGate";
 import { validateContentSafety, validateListItemsSafety } from "@lib/contentSafety";
 import { calculateDiffRatio } from "@lib/contentDiff";
 import { inferActivityCommunityId, resolveActivityCommunityId } from "@lib/activityCommunity";
+import { refreshEntityHotScore } from "@lib/hotScore";
 
 // GET returns the logged-in user's lists, paginated. The route is private
 // and session-driven; we keep max-age=0 so mutations are reflected immediately,
@@ -193,10 +194,12 @@ export async function POST(req) {
       );
     }
 
+    const trimmedName = name.trim();
+
     // SEO & UX Validation: Name must contain a reasonable number of alphanumeric characters.
     // Prevents lists named "." or "###" or only emojis/special characters.
-    const alphanumericMatch = name.match(/[a-z0-9]/i);
-    if (!alphanumericMatch || name.trim().length < 2) {
+    const alphanumericMatch = trimmedName.match(/[a-z0-9]/i);
+    if (!alphanumericMatch || trimmedName.length < 2) {
       return NextResponse.json(
         { error: "List name must be at least 2 characters long and contain alphanumeric characters." },
         { status: 400 }
@@ -291,7 +294,7 @@ export async function POST(req) {
     }
 
     // ✅ 3. Prevent duplicate list names for the same user
-    const existing = await UnifiedList.findOne({ userId, name, isDeleted: { $ne: true } }).lean();
+    const existing = await UnifiedList.findOne({ userId, name: trimmedName, isDeleted: { $ne: true } }).lean();
     if (existing) {
       return NextResponse.json(
         { error: "A list with this name already exists" },
@@ -320,7 +323,7 @@ export async function POST(req) {
     // The full URL is /lists/[slug]-[id]; because the id is unique, the full
     // URL is guaranteed unique even when multiple lists share the same name.
     const idForSlug = new mongoose.Types.ObjectId().toString();
-    const slug = await createImmutableGlobalSlug({ title: name, id: idForSlug });
+    const slug = await createImmutableGlobalSlug({ title: trimmedName, id: idForSlug });
     const resolvedCommunityId = communityId === undefined && !communityResult.communityId
       ? await inferActivityCommunityId(
           sanitizedItems
@@ -332,7 +335,7 @@ export async function POST(req) {
             })),
           {
             tags,
-            text: [name, description].filter(Boolean).join(" "),
+            text: [trimmedName, description].filter(Boolean).join(" "),
             docType: "list",
           }
         )
@@ -341,7 +344,7 @@ export async function POST(req) {
     const newList = await UnifiedList.create({
       _id: idForSlug,
       userId,
-      name,
+      name: trimmedName,
       description,
       tags: Array.isArray(tags) ? tags : [],
       items: sanitizedItems,
@@ -359,7 +362,11 @@ export async function POST(req) {
     });
 
     if (forkSource && String(forkSource.userId) !== String(userId)) {
-      await UnifiedList.updateOne({ _id: forkSource._id }, { $inc: { forkCount: 1 } });
+      await UnifiedList.updateOne(
+        { _id: forkSource._id },
+        { $inc: { forkCount: 1 }, $set: { lastEngagementAt: new Date() } }
+      );
+      refreshEntityHotScore(UnifiedList, forkSource._id).catch(() => {});
       revalidateTag(`list-${forkSource._id}`);
       revalidatePath(getListUrl(forkSource));
     }

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { calculateHotScore } from "../lib/hotScore.js";
 const { Schema, models } = mongoose;
 
 /**
@@ -35,6 +36,18 @@ const pollOptionSchema = new Schema({
     min: 0,
   },
 });
+
+const postImageSchema = new Schema(
+  {
+    image: { type: String, required: true },
+    imageVariants: {
+      sm: { type: String, default: null },
+      md: { type: String, default: null },
+      lg: { type: String, default: null },
+    },
+  },
+  { _id: false }
+);
 
 const postSchema = new Schema(
   {
@@ -93,6 +106,10 @@ const postSchema = new Schema(
       sm: { type: String, default: null }, // 480px
       md: { type: String, default: null }, // 780px
       lg: { type: String, default: null }, // 1080px
+    },
+    images: {
+      type: [postImageSchema],
+      default: [],
     },
     
     // Link to content (anime, movie, game, wheel)
@@ -249,10 +266,10 @@ const postSchema = new Schema(
     },
     indexed: { type: Boolean, default: false },
 
-    // Logarithmic Epoch-Based HotScore (createdAtSeconds + log10(points) * 43200)
+    lastEngagementAt: { type: Date, default: null },
     hotScore: {
       type: Number,
-      default: () => Math.floor(Date.now() / 1000),
+      default: () => calculateHotScore({ createdAt: new Date() }),
       index: true,
     },
   },
@@ -296,7 +313,7 @@ postSchema.pre("save", function (next) {
 
   if (this.isNew && !this.hotScore) {
     const ts = this.createdAt ? new Date(this.createdAt).getTime() : Date.now();
-    this.hotScore = Math.floor(ts / 1000);
+    this.hotScore = calculateHotScore({ createdAt: ts });
   }
 
   next();

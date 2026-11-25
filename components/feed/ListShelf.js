@@ -10,19 +10,19 @@ import {
   ChevronLeft,
   ChevronRight,
   Users,
-  Layers,
   MessageCircle,
   Repeat2,
   Trophy,
+  Zap,
   ArrowRight,
 } from "lucide-react";
 import { getListUrl } from "@utils/UrlHandler";
 import { timeAgo } from "@utils/HelperFunctions";
 import { formatTopicTagLabel } from "@lib/slug";
+import { LIST_SHELF_PREVIEW_LIMIT } from "@lib/feedConstants";
 import ReactionButton from "@components/ReactionButton";
 import SharePopup from "@components/SharePopup";
 
-const MAX_FEED_CAROUSEL_ITEMS = 20;
 const PREVIEWABLE_ENTITY_TYPES = new Set(["anime", "movie", "game", "character"]);
 
 const EntityQuickViewSheet = dynamic(
@@ -37,35 +37,57 @@ function getItemImage(item) {
   return null;
 }
 
-const ListCarouselItem = memo(function ListCarouselItem({ item, onPreview }) {
+const ListCarouselItem = memo(function ListCarouselItem({
+  item,
+  index,
+  format,
+  tierConfig,
+  onPreview,
+}) {
   const isEntity = item.type === "entity";
-  const title = isEntity ? item.name : item.word;
+  const title = (isEntity ? item.name : item.word) || item.name || item.word || "Untitled item";
   const image = getItemImage(item);
   const href = isEntity && item.entityType && item.slug ? `/${item.entityType}/${item.slug}` : null;
   const canPreview = Boolean(
     href && onPreview && PREVIEWABLE_ENTITY_TYPES.has(String(item.entityType).toLowerCase())
   );
+  const tier = format === "tiered"
+    ? tierConfig?.find((configuredTier) => configuredTier.key === item.tier)
+    : null;
+  const rank = Number(item.rank);
+  const badgeLabel = format === "tiered"
+    ? tier?.label || item.tier || "—"
+    : `#${Number.isFinite(rank) && rank > 0 ? Math.floor(rank) : index + 1}`;
 
   const CardContent = (
-    <div
-      className="w-[142px] sm:w-[160px] aspect-[2/3] flex-shrink-0 snap-start bg-muted border border-border/50 rounded-xl overflow-hidden transition-all duration-200 group relative shadow-2xs select-none"
-    >
-      {image ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={image}
-          alt={title}
-          loading="lazy"
-          decoding="async"
-          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-        />
-      ) : (
-        <div className="w-full h-full flex items-center justify-center p-3">
-          <span className="text-xs font-bold text-muted-foreground/80 text-center line-clamp-4 break-words">
-            {title}
-          </span>
-        </div>
-      )}
+    <div className="w-[142px] sm:w-[160px] flex-shrink-0 snap-start select-none">
+      <div className="aspect-[2/3] bg-muted border border-border/50 rounded-xl overflow-hidden transition-all duration-200 group relative shadow-2xs">
+        {image ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={image}
+            alt={title}
+            loading="lazy"
+            decoding="async"
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+          />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center p-3">
+            <span className="text-xs font-bold text-muted-foreground/80 text-center line-clamp-4 break-words">
+              {title}
+            </span>
+          </div>
+        )}
+        <span className="absolute left-2 top-2 rounded-md border border-black/10 bg-black/75 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white shadow-sm">
+          {badgeLabel}
+        </span>
+      </div>
+      <span
+        title={title}
+        className="mt-1 block truncate text-[11px] leading-4 text-muted-foreground"
+      >
+        {title}
+      </span>
     </div>
   );
 
@@ -74,7 +96,7 @@ const ListCarouselItem = memo(function ListCarouselItem({ item, onPreview }) {
       <Link
         href={href}
         aria-label={title}
-        className="block flex-shrink-0"
+        className="block flex-shrink-0 snap-start"
         onClick={(e) => {
           if (!canPreview) return;
           if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -113,9 +135,10 @@ function ListShelf({ list, currentCommunityId = null }) {
   const listUrl = getListUrl(list);
   const authorName = list.authorName || "Someone";
   const authorHandle = list.authorHandle || authorName;
-  const previewItems = items.slice(0, MAX_FEED_CAROUSEL_ITEMS);
-  const totalCount = Math.max(list.itemCount || 0, items.length);
-  const hasMoreThanTwenty = Boolean(list.hasMoreItems || totalCount > MAX_FEED_CAROUSEL_ITEMS);
+  const previewItems = items.slice(0, LIST_SHELF_PREVIEW_LIMIT);
+  const totalCount = Math.max(Number(list.itemCount) || 0, items.length);
+  const remainingCount = Math.max(totalCount - previewItems.length, 0);
+  const hasMoreItems = Boolean(list.hasMoreItems || remainingCount > 0);
   const showCommunityBadge = Boolean(
     list.community?.slug &&
       list.community?.name &&
@@ -198,14 +221,6 @@ function ListShelf({ list, currentCommunityId = null }) {
           </div>
         </div>
 
-        <Link
-          href={listUrl}
-          className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2.5 py-1 text-xs font-bold text-foreground hover:bg-muted transition flex-shrink-0"
-        >
-          <Layers className="w-3 h-3 text-primary" />
-          <span>Explore</span>
-          <ChevronRight className="w-3 h-3 text-muted-foreground" />
-        </Link>
       </div>
 
       {/* List Title & Description */}
@@ -232,7 +247,7 @@ function ListShelf({ list, currentCommunityId = null }) {
         )}
       </div>
 
-      {/* Threads-style Horizontal Carousel (up to 20 items + Explore end-card if > 20) */}
+      {/* Horizontal preview carousel with a final Explore card when more items exist */}
       <div className="relative group/carousel mb-2">
         {previewItems.length > 3 && (
           <>
@@ -264,24 +279,29 @@ function ListShelf({ list, currentCommunityId = null }) {
             <ListCarouselItem
               key={item._id || idx}
               item={item}
+              index={idx}
+              format={list.format}
+              tierConfig={list.tierConfig}
               onPreview={setPreviewEntity}
             />
           ))}
 
-          {hasMoreThanTwenty && (
+          {hasMoreItems && (
             <Link
               href={listUrl}
-              className="w-[142px] sm:w-[160px] aspect-[2/3] flex-shrink-0 snap-start rounded-xl border border-primary/30 bg-primary/5 hover:bg-primary/10 transition-colors flex flex-col items-center justify-center p-4 text-center group"
+              className="w-[142px] sm:w-[160px] flex-shrink-0 snap-start"
             >
-              <div className="w-10 h-10 rounded-full bg-primary/15 text-primary flex items-center justify-center mb-2 group-hover:scale-110 transition-transform">
-                <ArrowRight className="w-5 h-5" />
+              <div className="aspect-[2/3] rounded-xl border border-primary/30 bg-primary/5 hover:bg-primary/10 transition-colors flex flex-col items-center justify-center p-4 text-center group">
+                <div className="w-10 h-10 rounded-full bg-primary/15 text-primary flex items-center justify-center mb-2 group-hover:scale-110 transition-transform">
+                  <ArrowRight className="w-5 h-5" />
+                </div>
+                <span className="text-sm font-extrabold text-foreground">
+                  {remainingCount > 0 ? `+${remainingCount} more` : "More items"}
+                </span>
+                <span className="text-[11px] font-semibold text-muted-foreground mt-0.5">
+                  Explore list
+                </span>
               </div>
-              <span className="text-xs font-extrabold text-foreground">
-                Explore Full List
-              </span>
-              <span className="text-[11px] font-semibold text-muted-foreground mt-0.5">
-                20+ items
-              </span>
             </Link>
           )}
         </div>
@@ -335,13 +355,13 @@ function ListShelf({ list, currentCommunityId = null }) {
         </div>
 
         <Link
-          href={`${listUrl}?view=tiered&mode=remix`}
+          href={list.format === "tiered" ? `${listUrl}?view=tiered&mode=remix` : `${listUrl}?mode=content`}
           onClick={(e) => e.stopPropagation()}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 hover:bg-primary/15 text-primary border border-primary/20 text-xs font-bold transition-colors active:scale-95 shrink-0"
-          title="Rank this list in your own order"
+          title={list.format === "tiered" ? "Rank this list in your own tier board" : "Quick Pick from this list"}
         >
-          <Trophy size={13} />
-          <span>Rank this</span>
+          {list.format === "tiered" ? <Trophy size={13} /> : <Zap size={13} />}
+          <span>{list.format === "tiered" ? "Rank this" : "Quick Pick"}</span>
         </Link>
       </div>
 

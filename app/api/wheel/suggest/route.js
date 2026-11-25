@@ -24,6 +24,7 @@ import {
 const WHEEL_LIMIT = 3;
 const TOPIC_LIMIT = 5;
 const MAX_SUGGESTIONS = WHEEL_LIMIT + TOPIC_LIMIT;
+const ALLOWED_TOPIC_TYPES = new Set(["anime", "game", "movie", "character", "tv"]);
 
 export async function GET(request) {
   const ip = getIpFromRequest(request);
@@ -32,6 +33,8 @@ export async function GET(request) {
 
   const { searchParams } = new URL(request.url);
   const query = searchParams.get("query");
+  const rawType = (searchParams.get("type") || "").trim().toLowerCase();
+  const topicType = ALLOWED_TOPIC_TYPES.has(rawType) ? rawType : null;
 
   if (!query || query.trim().length < 2) {
     return NextResponse.json(
@@ -44,6 +47,30 @@ export async function GET(request) {
 
   try {
     const q = query.trim();
+
+    if (topicType) {
+      let topicDocs = await runTopicAtlasSearch(TopicPage, q, MAX_SUGGESTIONS, {}, { type: topicType });
+      if (topicDocs.length === 0) {
+        topicDocs = await runTopicRegexSearch(TopicPage, q, MAX_SUGGESTIONS, {}, { type: topicType });
+      }
+
+      const suggestions = topicDocs
+        .map((t) => ({
+          ...formatTopic(t),
+          route: `/${t.type}/${t.slug}`,
+        }))
+        .slice(0, MAX_SUGGESTIONS);
+
+      return NextResponse.json(
+        { suggestions, error: null },
+        {
+          status: 200,
+          headers: {
+            "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+          },
+        }
+      );
+    }
 
     // Atlas Search first.
     let [wheelDocs, topicDocs] = await Promise.all([

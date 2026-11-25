@@ -29,8 +29,8 @@ export default function ListItems({
   handleEditImageSelect,
   setEditingItemValue,
 }) {
-  // Default view mode: "grid" for entity/media lists or lists with posters, "list" for small text lists
-  const [viewMode, setViewMode] = useState("grid");
+  // Ranked lists open in a numbered layout; legacy collections retain their grid.
+  const [viewMode, setViewMode] = useState(() => list.format === "ranked" ? "list" : "grid");
 
   const handleMove = (index, direction) => {
     if (!onReorder || !list.items) return;
@@ -260,9 +260,11 @@ export default function ListItems({
                       </button>
                     </div>
                   )}
-                  <div className="w-6 sm:w-7 text-xs sm:text-sm font-black text-muted-foreground text-center">
-                    #{index + 1}
-                  </div>
+                  {(!sortBy || sortBy === "custom") && (
+                    <div className="w-6 sm:w-7 text-xs sm:text-sm font-black text-muted-foreground text-center">
+                      #{index + 1}
+                    </div>
+                  )}
                 </div>
 
                 {/* Thumbnail */}

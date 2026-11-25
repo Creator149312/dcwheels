@@ -32,6 +32,12 @@ export default function Footer() {
               Terms of Service
             </Link>
             <Link
+              href="/communities"
+              className="hover:text-primary transition-colors"
+            >
+              Communities
+            </Link>
+            <Link
               href="/wheels"
               className="hover:text-primary transition-colors"
             >

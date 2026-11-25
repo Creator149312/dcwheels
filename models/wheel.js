@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { evaluateWheelQuality } from "../lib/wheelIndexGate.js";
+import { calculateHotScore } from "../lib/hotScore.js";
 const { Schema, models } = mongoose;
 
 /**
@@ -169,10 +170,10 @@ const wheelSchema = new Schema(
     content: [{ type: Object, default: {} }],
     indexed: { type: Boolean, default: false },
 
-    // Logarithmic Epoch-Based HotScore (createdAtSeconds + log10(points) * 43200)
+    lastEngagementAt: { type: Date, default: null },
     hotScore: {
       type: Number,
-      default: () => Math.floor(Date.now() / 1000),
+      default: () => calculateHotScore({ createdAt: new Date() }),
       index: true,
     },
 

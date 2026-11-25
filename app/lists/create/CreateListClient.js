@@ -5,29 +5,27 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import {
-  List,
   ListOrdered,
   ArrowLeft,
   Loader2,
-  Layers,
   Trophy,
   RotateCcw,
-  Sparkles,
   GitFork,
   ChevronDown,
-  Zap,
   Save,
   Earth,
   Lock,
 } from "lucide-react";
 import { getListUrl } from "@utils/UrlHandler";
-import { buildWheelFromList } from "@utils/listToWheelBridge";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
+import toast from "react-hot-toast";
 import CreateItemPanel from "./components/CreateItemPanel";
 import DraftItemsEditor from "./components/DraftItemsEditor";
 import AboutTopicPicker, { resolveCommunityByParam } from "@components/AboutTopicPicker";
 
 const LS_DRAFT_KEY = "SpinpapaListDraft";
+const MAX_LIST_ITEMS = 250;
+const RESERVED_LIST_NAMES = new Set(["saved", "favorites", "my collection"]);
 
 const DEFAULT_TIERS = [
   { key: "S", label: "S", color: "#EF4444" },
@@ -78,28 +76,34 @@ const TIER_PRESETS = [
 ];
 
 const LIST_STARTERS = [
-  { label: "Top 10 Anime", name: "Top 10 Anime", format: "standard", presetId: "classic", tags: ["anime"] },
-  { label: "Movie Night Tier List", name: "Movie Night Tier List", format: "tiered", presetId: "verdict", tags: ["movies"] },
-  { label: "Game Tier List", name: "Game Tier List", format: "tiered", presetId: "classic", tags: ["gaming"] },
-  { label: "Hot Take Ranking", name: "Hot Take Ranking", format: "tiered", presetId: "hottake", tags: [] },
+  { label: "Top 10 Anime", name: "Top 10 Anime", format: "ranked", presetId: "classic", tags: ["anime"], category: "anime" },
+  { label: "Movie Night Tier List", name: "Movie Night Tier List", format: "tiered", presetId: "verdict", tags: ["movies"], category: "movie" },
+  { label: "Game Tier List", name: "Game Tier List", format: "tiered", presetId: "classic", tags: ["gaming"], category: "game" },
+  { label: "Hot Take Ranking", name: "Hot Take Ranking", format: "tiered", presetId: "hottake", tags: [], category: "all" },
 ];
 
 export default function CreateListClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const editListId = searchParams.get("edit");
+  const isEditMode = Boolean(editListId);
   const { data: session } = useSession();
   const openLoginPrompt = useLoginPrompt();
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [tags, setTags] = useState([]);
-  const [format, setFormat] = useState("standard"); // "standard" | "tiered"
+  const [format, setFormat] = useState("ranked");
   const [tierConfig, setTierConfig] = useState(DEFAULT_TIERS);
   const [isPublic, setIsPublic] = useState(true);
   const communityParam = searchParams.get("community");
   const [communityId, setCommunityId] = useState(undefined);
   const [selectedEntities, setSelectedEntities] = useState([]);
   const [items, setItems] = useState([]);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const [itemPanelBusy, setItemPanelBusy] = useState(false);
+  const [itemCategory, setItemCategory] = useState("all");
 
   useEffect(() => {
     if (!communityParam) return;
@@ -110,6 +114,10 @@ export default function CreateListClient() {
     });
   }, [communityParam]);
   const [loading, setLoading] = useState(false);
+  const [savedWithoutLink, setSavedWithoutLink] = useState(false);
+  const [editConflict, setEditConflict] = useState(false);
+  const [editReturnUrl, setEditReturnUrl] = useState("/lists");
+  const [editUpdatedAt, setEditUpdatedAt] = useState(null);
   const [error, setError] = useState("");
   const [hasLoadedDraft, setHasLoadedDraft] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
@@ -122,9 +130,35 @@ export default function CreateListClient() {
     [name, description]
   );
 
-  // 1. Restore from localStorage or from ?remix= query param on mount
+  // Load an existing list for explicit editing, otherwise restore a draft/remix.
   useEffect(() => {
     if (typeof window === "undefined") return;
+
+    if (editListId) {
+      fetch(`/api/unifiedlist/${encodeURIComponent(editListId)}?edit=1`)
+        .then(async (res) => {
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.list) throw new Error(data.error || "Couldn't load this list for editing.");
+          const existing = data.list;
+          setName(existing.name || "");
+          setDescription(existing.description || "");
+          setTags(Array.isArray(existing.tags) ? existing.tags : []);
+          setFormat(existing.format === "tiered" ? "tiered" : "ranked");
+          if (existing.tierConfig?.length) setTierConfig(existing.tierConfig);
+          setIsPublic(existing.isPublic ?? true);
+          setCommunityId(existing.communityId || null);
+          setForkedFrom(existing.forkedFrom?.listId ? existing.forkedFrom : null);
+          setItems((existing.items || []).map((item, index) => ({
+            ...item,
+            draftId: `edit-${item._id || index}`,
+          })));
+          setEditReturnUrl(getListUrl(existing));
+          setEditUpdatedAt(existing.updatedAt || null);
+        })
+        .catch((loadError) => setError(loadError.message))
+        .finally(() => setHasLoadedDraft(true));
+      return;
+    }
 
     const remixParam = searchParams.get("remix") || searchParams.get("fork");
 
@@ -140,7 +174,9 @@ export default function CreateListClient() {
             setName(baseName.endsWith("(Remix)") ? baseName : `${baseName} (Remix)`);
             setDescription(parent.description || "");
             if (Array.isArray(parent.tags)) setTags(parent.tags);
-            if (["standard", "tiered"].includes(parent.format)) setFormat(parent.format);
+            if (["standard", "ranked", "tiered"].includes(parent.format)) {
+              setFormat(parent.format === "standard" ? "ranked" : parent.format);
+            }
             if (parent.tierConfig?.length) setTierConfig(parent.tierConfig);
             setForkedFrom({
               listId: String(parent.id || parent._id),
@@ -167,8 +203,8 @@ export default function CreateListClient() {
           if (parsed.name) setName(parsed.name);
           if (parsed.description) setDescription(parsed.description);
           if (Array.isArray(parsed.tags)) setTags(parsed.tags);
-          if (parsed.format && ["standard", "tiered"].includes(parsed.format)) {
-            setFormat(parsed.format);
+          if (["standard", "ranked", "tiered"].includes(parsed.format)) {
+            setFormat(parsed.format === "standard" ? "ranked" : parsed.format);
           }
           if (Array.isArray(parsed.tierConfig) && parsed.tierConfig.length > 0) {
             setTierConfig(parsed.tierConfig);
@@ -198,16 +234,28 @@ export default function CreateListClient() {
     } finally {
       setHasLoadedDraft(true);
     }
-  }, [searchParams]);
+  }, [editListId, searchParams]);
 
   // 2. Auto-save draft changes to localStorage (debounced) + instant sync on app background
   const saveDraftToStorage = useCallback(() => {
-    if (!hasLoadedDraft || typeof window === "undefined" || loading) return;
+    if (isEditMode || !hasLoadedDraft || typeof window === "undefined" || loading) return;
     try {
       if (!name.trim() && !description.trim() && items.length === 0) {
         localStorage.removeItem(LS_DRAFT_KEY);
         return;
       }
+      const safeDraftItems = items.map((it) => ({
+        ...it,
+        // Never persist raw base64 data URLs in localStorage to avoid QuotaExceededError
+        wordData:
+          typeof it.wordData === "string" && it.wordData.startsWith("data:")
+            ? ""
+            : it.wordData,
+        image:
+          typeof it.image === "string" && it.image.startsWith("data:")
+            ? ""
+            : it.image,
+      }));
       const draftObj = {
         name,
         description,
@@ -217,7 +265,7 @@ export default function CreateListClient() {
         isPublic,
         communityId,
         relatedTopics: selectedEntities,
-        items,
+        items: safeDraftItems,
         forkedFrom,
         updatedAt: Date.now(),
       };
@@ -225,17 +273,18 @@ export default function CreateListClient() {
     } catch (e) {
       console.warn("Failed to save draft to localStorage:", e);
     }
-  }, [name, description, tags, format, tierConfig, isPublic, communityId, selectedEntities, items, forkedFrom, hasLoadedDraft, loading]);
+  }, [isEditMode, name, description, tags, format, tierConfig, isPublic, communityId, selectedEntities, items, forkedFrom, hasLoadedDraft, loading]);
 
   useEffect(() => {
     if (!hasLoadedDraft || typeof window === "undefined") return;
 
+    const debounceMs = items.length > 20 ? 750 : 400;
     const timer = setTimeout(() => {
       saveDraftToStorage();
-    }, 300);
+    }, debounceMs);
 
     return () => clearTimeout(timer);
-  }, [saveDraftToStorage, hasLoadedDraft]);
+  }, [saveDraftToStorage, hasLoadedDraft, items.length]);
 
   // Protect draft from mobile tab switching or background reclamation
   useEffect(() => {
@@ -258,46 +307,79 @@ export default function CreateListClient() {
 
   // Back URL
   const backUrl = session?.user?.name
-    ? `/u/${encodeURIComponent(session.user.name.toLowerCase())}`
+    ? isEditMode ? editReturnUrl : `/u/${encodeURIComponent(session.user.name.toLowerCase())}`
     : "/lists";
 
   // Item additions & manipulations
   const handleAddItem = useCallback((newItem) => {
-    setItems((prev) => [
-      ...prev,
-      {
-        ...newItem,
-        draftId: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      },
-    ]);
+    const prev = itemsRef.current;
+    if (prev.length >= MAX_LIST_ITEMS) {
+      toast.error(`Lists can hold up to ${MAX_LIST_ITEMS} items.`);
+      return false;
+    }
+    if (
+        newItem?.type === "entity" &&
+        newItem.entityType &&
+        newItem.entityId != null &&
+        prev.some(
+          (it) =>
+            it.type === "entity" &&
+            it.entityType === newItem.entityType &&
+            String(it.entityId) === String(newItem.entityId)
+        )
+    ) {
+      toast("Already in your list");
+      return false;
+    }
+    const next = [...prev, {
+      ...newItem,
+      draftId: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    }];
+    itemsRef.current = next;
+    setItems(next);
+    return true;
   }, []);
 
-  const handleAddBulkItems = useCallback((words) => {
+  const handleAddBulkItems = useCallback((words, tier = null) => {
+    const prev = itemsRef.current;
+    const remaining = Math.max(0, MAX_LIST_ITEMS - prev.length);
+    if (words.length > remaining) {
+      toast.error(`Only ${remaining} more item${remaining === 1 ? "" : "s"} can be added (maximum ${MAX_LIST_ITEMS}).`);
+      return false;
+    }
     const newItems = words.map((word, idx) => ({
-      type: "word",
-      word,
-      wordData: "",
-      draftId: `draft-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        type: "word",
+        word,
+        wordData: "",
+        tier: tier || null,
+        draftId: `draft-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
     }));
-    setItems((prev) => [...prev, ...newItems]);
+    const next = [...prev, ...newItems];
+    itemsRef.current = next;
+    setItems(next);
+    return true;
   }, []);
 
   const handleUpdateItems = useCallback((updatedItems) => {
+    itemsRef.current = updatedItems;
     setItems(updatedItems);
   }, []);
 
   const handleRemoveItem = useCallback((draftId) => {
-    setItems((prev) => prev.filter((i) => i.draftId !== draftId));
+    const updatedItems = itemsRef.current.filter((item) => item.draftId !== draftId);
+    itemsRef.current = updatedItems;
+    setItems(updatedItems);
   }, []);
 
   const handleResetDraft = () => {
     setName("");
     setDescription("");
     setTags([]);
-    setFormat("standard");
+    setFormat("ranked");
     setTierConfig(DEFAULT_TIERS);
     setIsPublic(true);
     setItems([]);
+    itemsRef.current = [];
     setForkedFrom(null);
     setError("");
     if (typeof window !== "undefined") {
@@ -306,28 +388,47 @@ export default function CreateListClient() {
     setShowClearConfirm(false);
   };
 
-  const handleSpinDraft = () => {
-    const targetUrl = buildWheelFromList({
-      list: {
-        name: name.trim() || "My List Spin",
-        description: description.trim(),
-        tags,
-        communityId,
-        items,
-      },
-    });
-    if (targetUrl) {
-      router.push(targetUrl);
-    }
-  };
-
   // Submit to API
   async function handleSubmit(e) {
     if (e) e.preventDefault();
-    if (!name.trim()) {
+    if (itemPanelBusy || loading || savedWithoutLink || !hasLoadedDraft) return;
+    const trimmedName = name.trim();
+    const trimmedDesc = description.trim();
+
+    if (!trimmedName) {
       setError("Give your list a name to publish.");
       nameInputRef.current?.focus();
       nameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+
+    if (trimmedName.length < 2 || !/[a-z0-9]/i.test(trimmedName)) {
+      setError("List name must be at least 2 characters and include a letter or number.");
+      nameInputRef.current?.focus();
+      nameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+
+    if (RESERVED_LIST_NAMES.has(trimmedName.toLowerCase())) {
+      setError(`"${trimmedName}" is a reserved list name. Please choose a different name.`);
+      nameInputRef.current?.focus();
+      nameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+
+    const descriptionLimit = isEditMode ? 1000 : 300;
+    if (trimmedDesc.length > descriptionLimit) {
+      setError(`Description must be ${descriptionLimit} characters or less.`);
+      return;
+    }
+
+    if (tags.some((t) => typeof t !== "string" || t.length > 30)) {
+      setError("Each tag must be 30 characters or less.");
+      return;
+    }
+
+    if (items.length > MAX_LIST_ITEMS) {
+      setError(`Lists can have at most ${MAX_LIST_ITEMS} items.`);
       return;
     }
 
@@ -345,119 +446,162 @@ export default function CreateListClient() {
     setError("");
 
     try {
-      const res = await fetch("/api/unifiedlist", {
-        method: "POST",
+      const requestItems = items.map((it, idx) => {
+        const imageData = it.wordData || it.image;
+        return {
+          ...(isEditMode && it._id ? { _id: it._id } : {}),
+          type: it.type || "word",
+          word: it.word || it.name,
+          wordData: isEditMode && typeof imageData === "string" && imageData.startsWith("data:") ? undefined : imageData,
+          entityType: it.entityType,
+          entityId: it.entityId,
+          name: it.name,
+          slug: it.slug,
+          image: isEditMode && typeof it.image === "string" && it.image.startsWith("data:") ? undefined : it.image,
+          status: it.status || "want",
+          tier: it.tier || null,
+          rank: idx + 1,
+        };
+      });
+      const requestBody = {
+        name: trimmedName,
+        description: trimmedDesc,
+        tags,
+        format,
+        ...(format === "tiered" ? { tierConfig } : {}),
+        ...(isEditMode
+          ? { items: requestItems, expectedUpdatedAt: editUpdatedAt }
+          : {
+              isPublic,
+              communityId,
+              relatedTopics: selectedEntities
+                .filter((entity) => entity?.type && entity?.externalId)
+                .map((entity) => ({ type: entity.type, id: String(entity.externalId) })),
+              forkedFromListId: forkedFrom?.listId || undefined,
+              items: requestItems,
+            }),
+      };
+      const res = await fetch(isEditMode ? `/api/unifiedlist/${encodeURIComponent(editListId)}` : "/api/unifiedlist", {
+        method: isEditMode ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(),
-          description: description.trim(),
-          tags,
-          isPublic,
-          communityId,
-          relatedTopics: selectedEntities
-            .filter((entity) => entity?.type && entity?.externalId)
-            .map((entity) => ({ type: entity.type, id: String(entity.externalId) })),
-          format,
-          tierConfig: format === "tiered" ? tierConfig : undefined,
-          forkedFromListId: forkedFrom?.listId || undefined,
-          items: items.map((it, idx) => ({
-            type: it.type || "word",
-            word: it.word || it.name,
-            wordData: it.wordData || it.image,
-            entityType: it.entityType,
-            entityId: it.entityId,
-            name: it.name,
-            slug: it.slug,
-            image: it.image,
-            status: it.status || "want",
-            tier: it.tier || null,
-            rank: idx + 1,
-          })),
-        }),
+        body: JSON.stringify(requestBody),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        throw new Error(data.error || "Failed to create list");
+        const saveError = new Error(
+          data.error ||
+            (res.status === 413
+              ? "List payload is too large. Try removing oversized images."
+              : "Failed to create list. Please try again.")
+        );
+        saveError.status = res.status;
+        throw saveError;
       }
 
-      // Success! Clear the draft from localStorage
-      if (typeof window !== "undefined") {
-        localStorage.removeItem(LS_DRAFT_KEY);
+      const targetUrl = isEditMode ? editReturnUrl : data.url || (data.list ? getListUrl(data.list) : null);
+      if (!targetUrl || targetUrl === "#") {
+        setError("Your list was saved, but its link was not returned. Find it in your profile before trying again.");
+        setSavedWithoutLink(true);
+        setLoading(false);
+        return;
       }
 
-      const targetUrl = data.url || (data.list ? getListUrl(data.list) : null);
-      if (targetUrl && targetUrl !== "#") {
-        window.location.href = targetUrl;
-      } else {
-        router.push("/lists");
+      if (!isEditMode) {
+        try {
+          localStorage.removeItem(LS_DRAFT_KEY);
+        } catch (storageError) {
+          console.warn("List saved, but the local draft could not be cleared:", storageError);
+        }
       }
+      router.push(targetUrl);
     } catch (err) {
       setError(err.message);
+      if (isEditMode && err.status === 409) setEditConflict(true);
       setLoading(false);
     }
   }
 
+  const unrankedCount = format === "tiered" ? items.filter((it) => !it.tier).length : 0;
+  const activeTierPreset = TIER_PRESETS.find(
+    (preset) =>
+      tierConfig.length === preset.tiers.length &&
+      tierConfig.every((t, i) => t.key === preset.tiers[i]?.key)
+  );
+  const detailsBadgeCount =
+    (description.trim() ? 1 : 0) +
+    (tags.length > 0 ? 1 : 0) +
+    (selectedEntities.length > 0 ? 1 : 0) +
+    (communityId ? 1 : 0) +
+    (!isPublic ? 1 : 0);
+
+  if (isEditMode && !hasLoadedDraft) {
+    return <div className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">Loading list editor…</div>;
+  }
+
+  if (isEditMode && error && !name) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-12">
+        <p role="alert" className="mb-4 text-sm text-red-600">{error}</p>
+        <Link href={editReturnUrl} className="text-sm font-semibold text-primary hover:underline">Return to list</Link>
+      </div>
+    );
+  }
+
   return (
-    <div className="max-w-4xl mx-auto px-4 py-6 md:py-10 min-h-screen pb-24 md:pb-12">
-      {/* Top Header & Breadcrumb */}
-      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+    <div
+      className={`max-w-4xl mx-auto px-3.5 sm:px-4 py-4 md:py-8 min-h-screen ${
+        format === "tiered" && unrankedCount > 0 ? "pb-60 md:pb-12" : "pb-36 md:pb-12"
+      }`}
+    >
+      {/* Compact Top Bar */}
+      <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         <Link
           href={backUrl}
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors font-medium"
         >
           <ArrowLeft size={16} />
-          Back
+          <span>Back</span>
         </Link>
 
-        {/* Action Bar (Reset / Spin / Save buttons) */}
-        <div className="flex items-center gap-2">
-          {(name || items.length > 0) && (
+        {/* Action Bar */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {!isEditMode && (name || items.length > 0) && (
             <button
               type="button"
+              disabled={itemPanelBusy}
               onClick={() => setShowClearConfirm(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20 rounded-xl transition-colors border border-border"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-muted-foreground hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20 rounded-xl transition-colors border border-border"
+              title="Clear draft"
             >
               <RotateCcw size={13} />
-              <span>Clear Draft</span>
-            </button>
-          )}
-
-          {items.length > 0 && (
-            <button
-              type="button"
-              onClick={handleSpinDraft}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 font-bold text-xs sm:text-sm rounded-xl transition-all active:scale-95"
-              title="Spin this draft as a Wheel"
-            >
-              <Zap size={15} className="fill-current" />
-              <span>Spin Draft</span>
+              <span className="hidden sm:inline">Clear</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={loading || (!name.trim() && items.length === 0)}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white font-bold text-sm rounded-xl transition-all shadow-sm shadow-violet-600/20 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+            disabled={loading || !hasLoadedDraft || savedWithoutLink || editConflict || itemPanelBusy || (!name.trim() && items.length === 0)}
+            className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 sm:py-2 bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs sm:text-sm rounded-xl transition-all shadow-sm shadow-violet-600/20 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {loading ? (
+            {savedWithoutLink ? <span>Saved</span> : loading ? (
               <>
-                <Loader2 size={16} className="animate-spin" />
+                <Loader2 size={15} className="animate-spin" />
                 <span>Saving...</span>
               </>
             ) : (
               <>
-                <Save size={16} />
-                <span>Save List</span>
+                <Save size={15} />
+                <span>{isEditMode ? "Save changes" : "Save"}</span>
               </>
             )}
           </button>
         </div>
       </div>
 
-      {forkedFrom?.listId && (
+      {!isEditMode && forkedFrom?.listId && (
         <div className="mb-5 flex items-center gap-2 rounded-xl border border-violet-500/30 bg-violet-500/5 px-3 py-2 text-xs text-foreground">
           <GitFork size={14} className="text-violet-500 shrink-0" />
           <span className="flex-1 min-w-0 truncate">
@@ -498,33 +642,23 @@ export default function CreateListClient() {
       {error && (
         <div className="mb-6 p-4 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-sm border border-red-200 dark:border-red-800/50 flex items-center justify-between">
           <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => setError("")}
-            className="text-xs font-bold underline ml-2"
-          >
-            Dismiss
-          </button>
+          {editConflict ? (
+            <button type="button" onClick={() => window.location.reload()} className="text-xs font-bold underline ml-2">
+              Reload list
+            </button>
+          ) : (
+            <button type="button" onClick={() => setError("")} className="text-xs font-bold underline ml-2">
+              Dismiss
+            </button>
+          )}
         </div>
       )}
 
-      {/* Main Workspace Layout */}
-      <div className="space-y-5">
-        {/* Section 1: List Metadata & Format Settings */}
-        <div className="bg-card border border-border shadow-xs rounded-2xl p-4 sm:p-5 space-y-3.5">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-400 rounded-xl">
-                <List size={18} />
-              </div>
-              <h1 className="text-lg sm:text-xl font-black text-foreground">Create List</h1>
-              {items.length > 0 && (
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-violet-50 dark:bg-violet-950/40 text-violet-600 dark:text-violet-400 border border-violet-200 dark:border-violet-800/50">
-                  {items.length} {items.length === 1 ? "Item" : "Items"}
-                </span>
-              )}
-            </div>
-
+      {/* Main Workspace Layout — Minimal Mobile-First Order: Title & Format -> Add Items -> Board -> Collapsible Details */}
+      <div className="space-y-4">
+        {/* Section 1: Minimal Title + Format Switch */}
+        <div className="bg-card border border-border shadow-xs rounded-2xl p-3.5 sm:p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
             {/* Prominent 2-Tab Format Switch */}
             <div
               role="group"
@@ -533,9 +667,10 @@ export default function CreateListClient() {
             >
               <button
                 type="button"
-                onClick={() => setFormat("standard")}
+                disabled={itemPanelBusy}
+                onClick={() => setFormat("ranked")}
                 className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-                  format === "standard"
+                  format === "ranked"
                     ? "bg-background text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
@@ -545,6 +680,7 @@ export default function CreateListClient() {
               </button>
               <button
                 type="button"
+                disabled={itemPanelBusy}
                 onClick={() => setFormat("tiered")}
                 className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all ${
                   format === "tiered"
@@ -556,209 +692,251 @@ export default function CreateListClient() {
                 <span>Tier Board</span>
               </button>
             </div>
-          </div>
 
-          <div className="space-y-3">
-            {/* List Title */}
-            <div>
-              <input
-                ref={nameInputRef}
-                id="listName"
-                type="text"
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  if (error) setError("");
-                }}
-                placeholder="Name your list (e.g. Best Sci-Fi Movies of All Time)"
-                aria-label="List Name"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm sm:text-base font-bold focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all placeholder:text-muted-foreground/60 placeholder:font-medium"
-                required
-              />
-            </div>
-
-            {/* 1-Tap Starter Chips when starting from a blank slate */}
-            {!name.trim() && items.length === 0 && !forkedFrom?.listId && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-medium text-muted-foreground mr-0.5">
-                  Try a starter:
-                </span>
-                {LIST_STARTERS.map((starter) => (
-                  <button
-                    key={starter.label}
-                    type="button"
-                    onClick={() => {
-                      setName(starter.name);
-                      setFormat(starter.format);
-                      const matchedPreset = TIER_PRESETS.find((p) => p.id === starter.presetId);
-                      if (matchedPreset) setTierConfig(matchedPreset.tiers);
-                      if (starter.tags.length > 0) {
-                        setTags((prev) => Array.from(new Set([...prev, ...starter.tags])));
-                      }
-                      setError("");
-                    }}
-                    className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-muted/50 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400 border border-border/70 hover:border-violet-500/30 text-muted-foreground transition-colors"
-                  >
-                    + {starter.label}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <AboutTopicPicker
-              compact
-              entities={selectedEntities}
-              onEntitiesChange={(nextEntities) => {
-                setSelectedEntities(nextEntities);
-                // Also sync selected subject slugs as tags so list feed matching works seamlessly
-                const subjectTags = nextEntities
-                  .map((e) => (e.slug || e.title || "").toLowerCase().trim())
-                  .filter(Boolean);
-                if (subjectTags.length > 0) {
-                  setTags((prev) => Array.from(new Set([...prev, ...subjectTags])));
-                }
-              }}
-              communityId={communityId}
-              onCommunityChange={setCommunityId}
-              tags={tags}
-              onTagsChange={setTags}
-              suggestionText={suggestionText}
-              suggestionTags={tags}
-              disabled={loading}
-            />
-
-            {/* Compact Options Row: Description toggle + Visibility pill */}
-            <div className="flex items-center justify-between flex-wrap gap-2 pt-0.5">
-              <button
-                type="button"
-                onClick={() => setShowDetails((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors py-1 select-none"
-              >
-                <ChevronDown
-                  size={15}
-                  className={`transition-transform duration-200 ${
-                    showDetails || description.trim() ? "rotate-180" : ""
-                  }`}
-                />
-                <span>
-                  {showDetails || description.trim()
-                    ? "Hide description"
-                    : "+ Add description (optional)"}
-                </span>
-                {description.trim() && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-violet-500 inline-block ml-0.5" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsPublic((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-border/70 bg-muted/30 hover:bg-muted text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
-                title={isPublic ? "Public list (click to make private)" : "Private list (click to make public)"}
-              >
-                {isPublic ? <Earth size={13} /> : <Lock size={13} />}
-                <span>{isPublic ? "Public" : "Private"}</span>
-              </button>
-            </div>
-
-            {(showDetails || description.trim()) && (
-              <div className="space-y-2 pt-2 border-t border-border/40 animate-in fade-in slide-in-from-top-1 duration-150">
-                <div className="flex items-center justify-between">
-                  <label htmlFor="listDesc" className="block text-xs font-bold text-foreground">
-                    Description <span className="text-muted-foreground font-normal">(Optional)</span>
-                  </label>
-                  <span className="text-[11px] text-muted-foreground">
-                    {description.length}/300
-                  </span>
-                </div>
-                <textarea
-                  id="listDesc"
-                  rows={2}
-                  maxLength={300}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Add notes, context, or why you ranked these items this way..."
-                  className="w-full px-3.5 py-2 rounded-xl border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all resize-y min-h-[68px]"
-                />
-              </div>
-            )}
-          </div>
-
-          {format === "tiered" && (
-            <div className="pt-2 border-t border-border/40 flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-muted-foreground mr-1">
-                Tier preset:
+            {items.length > 0 && (
+              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-violet-50 dark:bg-violet-950/40 text-violet-600 dark:text-violet-400 border border-violet-200 dark:border-violet-800/50">
+                {items.length} {items.length === 1 ? "item" : "items"}
               </span>
-              {TIER_PRESETS.map((preset) => {
-                const isActive =
-                  tierConfig.length === preset.tiers.length &&
-                  tierConfig.every((t, i) => t.key === preset.tiers[i]?.key);
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => {
-                      const prevIndexByKey = new Map(
-                        tierConfig.map((t, idx) => [t.key, idx])
-                      );
-                      setTierConfig(preset.tiers);
-                      setItems((prev) =>
-                        prev.map((it) => {
-                          if (!it.tier) return it;
-                          const oldIdx = prevIndexByKey.get(it.tier);
-                          if (oldIdx === undefined) return it;
-                          const nextTier =
-                            preset.tiers[Math.min(oldIdx, preset.tiers.length - 1)]?.key || null;
-                          return { ...it, tier: nextTier };
-                        })
-                      );
-                    }}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
-                      isActive
-                        ? "bg-violet-600 text-white border-violet-600"
-                        : "bg-muted/40 text-muted-foreground border-border hover:text-foreground hover:bg-muted"
-                    }`}
-                  >
-                    {preset.name}
-                  </button>
-                );
-              })}
+            )}
+          </div>
+
+          {/* List Title */}
+          <input
+            ref={nameInputRef}
+            id="listName"
+            type="text"
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (error) setError("");
+            }}
+            placeholder={
+              format === "tiered"
+                ? "Name your tier list (e.g. Best Anime Arcs)"
+                : "Name your list (e.g. Best Sci-Fi Movies)"
+            }
+            aria-label="List Name"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm sm:text-base font-bold focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all placeholder:text-muted-foreground/60 placeholder:font-medium"
+            required
+          />
+
+          {/* 1-Tap Starter Chips when starting from a blank slate */}
+          {!name.trim() && items.length === 0 && !forkedFrom?.listId && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pt-0.5">
+              <span className="text-[11px] font-medium text-muted-foreground shrink-0">
+                Try:
+              </span>
+              {LIST_STARTERS.map((starter) => (
+                <button
+                  key={starter.label}
+                  type="button"
+                  disabled={itemPanelBusy}
+                  onClick={() => {
+                    setName(starter.name);
+                    setFormat(starter.format);
+                    const matchedPreset = TIER_PRESETS.find((p) => p.id === starter.presetId);
+                    if (matchedPreset) setTierConfig(matchedPreset.tiers);
+                    if (starter.tags.length > 0) {
+                      setTags((prev) => Array.from(new Set([...prev, ...starter.tags])));
+                    }
+                    if (starter.category) {
+                      setItemCategory(starter.category);
+                    }
+                    setError("");
+                  }}
+                  className="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-muted/50 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400 border border-border/70 hover:border-violet-500/30 text-muted-foreground transition-colors"
+                >
+                  + {starter.label}
+                </button>
+              ))}
             </div>
           )}
         </div>
 
-        {/* Section 2: Interactive Item Adder (Omnibox + Bulk + Image) */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <Sparkles size={16} className="text-violet-600 dark:text-violet-400" />
-              <span>Add Items</span>
-            </h3>
-          </div>
-
-          <CreateItemPanel onAddItem={handleAddItem} onAddBulkItems={handleAddBulkItems} />
-        </div>
-
-        {/* Section 3: Draft Items Preview & Interactive Ordering / Tiering */}
-        <div className="space-y-3 pt-2">
-          <div className="flex items-center justify-between px-1">
-            <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <Layers size={16} className="text-violet-600 dark:text-violet-400" />
-              <span>Items ({items.length})</span>
-            </h3>
-          </div>
-
+        {/* Section 2 & 3: In Tier Board mode, Board sits at top and Adder lives inside the Unranked Pool directly below it */}
+        {format === "tiered" ? (
           <DraftItemsEditor
             items={items}
             format={format}
             tierConfig={tierConfig}
             onUpdateItems={handleUpdateItems}
             onRemoveItem={handleRemoveItem}
+            adderSlot={
+              <CreateItemPanel
+                onAddItem={handleAddItem}
+                onAddBulkItems={handleAddBulkItems}
+                onBusyChange={setItemPanelBusy}
+                existingItems={items}
+                selectedType={itemCategory}
+                onSelectedTypeChange={setItemCategory}
+              />
+            }
           />
+        ) : (
+          <>
+            <CreateItemPanel
+              onAddItem={handleAddItem}
+              onAddBulkItems={handleAddBulkItems}
+              onBusyChange={setItemPanelBusy}
+              existingItems={items}
+              selectedType={itemCategory}
+              onSelectedTypeChange={setItemCategory}
+            />
+
+            <DraftItemsEditor
+              items={items}
+              format={format}
+              tierConfig={tierConfig}
+              onUpdateItems={handleUpdateItems}
+              onRemoveItem={handleRemoveItem}
+            />
+          </>
+        )}
+
+        {/* Section 4: Progressive Disclosure — Details, Community, Tags & Tier Presets */}
+        <div className="bg-card border border-border shadow-xs rounded-2xl overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowDetails((prev) => !prev)}
+            className="w-full flex items-center justify-between gap-2 px-4 py-3 text-left hover:bg-muted/30 transition-colors select-none"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-xs font-bold text-foreground">
+                Details, Community &amp; Settings
+              </span>
+              {detailsBadgeCount > 0 && (
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-400">
+                  {detailsBadgeCount}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 shrink-0 text-[11px] text-muted-foreground">
+              <span className="hidden sm:inline">
+                {isPublic ? "Public" : "Private"}
+                {format === "tiered" && activeTierPreset ? ` · ${activeTierPreset.name}` : ""}
+              </span>
+              <ChevronDown
+                size={15}
+                className={`transition-transform duration-200 ${showDetails ? "rotate-180" : ""}`}
+              />
+            </div>
+          </button>
+
+          {showDetails && (
+            <div className="px-4 pb-4 pt-2 border-t border-border/50 space-y-3.5 animate-in fade-in slide-in-from-top-1 duration-150">
+              {isEditMode ? (
+                <p className="text-xs text-muted-foreground">
+                  Tags, community, and related-topic settings stay unchanged when editing this list.
+                </p>
+              ) : <AboutTopicPicker
+                compact
+                entities={selectedEntities}
+                onEntitiesChange={(nextEntities) => {
+                  setSelectedEntities(nextEntities);
+                  const subjectTags = nextEntities
+                    .map((e) => (e.slug || e.title || "").toLowerCase().trim())
+                    .filter(Boolean);
+                  if (subjectTags.length > 0) {
+                    setTags((prev) => Array.from(new Set([...prev, ...subjectTags])));
+                  }
+                }}
+                communityId={communityId}
+                onCommunityChange={setCommunityId}
+                tags={tags}
+                onTagsChange={setTags}
+                suggestionText={suggestionText}
+                suggestionTags={tags}
+                disabled={loading}
+              />}
+
+              {/* Description */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="listDesc" className="block text-xs font-bold text-foreground">
+                    Description <span className="text-muted-foreground font-normal">(Optional)</span>
+                  </label>
+                  <span className="text-[11px] text-muted-foreground">
+                    {description.length}/{isEditMode ? 1000 : 300}
+                  </span>
+                </div>
+                <textarea
+                  id="listDesc"
+                  rows={2}
+                  maxLength={isEditMode ? 1000 : 300}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Add notes, context, or why you ranked these items this way..."
+                  className="w-full px-3.5 py-2 rounded-xl border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all resize-y min-h-[68px]"
+                />
+              </div>
+
+              {/* Tier Presets (Tier Board mode only) */}
+              {format === "tiered" && (
+                <div className="pt-2 border-t border-border/40 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground mr-1">
+                    Tier preset:
+                  </span>
+                  {TIER_PRESETS.map((preset) => {
+                    const isActive =
+                      tierConfig.length === preset.tiers.length &&
+                      tierConfig.every((t, i) => t.key === preset.tiers[i]?.key);
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          const prevIndexByKey = new Map(
+                            tierConfig.map((t, idx) => [t.key, idx])
+                          );
+                          setTierConfig(preset.tiers);
+                          setItems((prev) =>
+                            prev.map((it) => {
+                              if (!it.tier) return it;
+                              const oldIdx = prevIndexByKey.get(it.tier);
+                              if (oldIdx === undefined) return it;
+                              const nextTier =
+                                preset.tiers[Math.min(oldIdx, preset.tiers.length - 1)]?.key || null;
+                              return { ...it, tier: nextTier };
+                            })
+                          );
+                        }}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                          isActive
+                            ? "bg-violet-600 text-white border-violet-600"
+                            : "bg-muted/40 text-muted-foreground border-border hover:text-foreground hover:bg-muted"
+                        }`}
+                      >
+                        {preset.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {isEditMode ? (
+                <p className="pt-2 border-t border-border/40 text-xs text-muted-foreground">
+                  Visibility stays {isPublic ? "public" : "private"}.
+                </p>
+              ) : (
+                <div className="pt-2 border-t border-border/40 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-muted-foreground">Visibility</span>
+                  <button
+                    type="button"
+                    onClick={() => setIsPublic((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-border/70 bg-muted/30 hover:bg-muted text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+                    title={isPublic ? "Public list (click to make private)" : "Private list (click to make public)"}
+                  >
+                    {isPublic ? <Earth size={13} /> : <Lock size={13} />}
+                    <span>{isPublic ? "Public" : "Private"}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Bottom Return Link */}
-        <div className="pt-3 flex items-center justify-between border-t border-border/60">
+        <div className="pt-2 flex items-center justify-between border-t border-border/60">
           <Link
             href={backUrl}
             className="text-xs text-muted-foreground hover:text-foreground font-semibold"
@@ -768,41 +946,43 @@ export default function CreateListClient() {
         </div>
       </div>
 
-      {/* Sticky Mobile Floating Publish Bar */}
-      <div
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-background/95 backdrop-blur-md border-t border-border px-4 py-3 shadow-lg"
-        style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
-      >
-        <div className="flex items-center justify-between gap-3 max-w-md mx-auto">
-          <div className="flex flex-col min-w-0">
-            <span className="text-xs font-bold text-foreground truncate">
-              {name.trim() || "Untitled List"}
-            </span>
-            <span className="text-[11px] text-muted-foreground">
-              {items.length} {items.length === 1 ? "item added" : "items added"}
-            </span>
-          </div>
+      {/* Sticky Mobile Floating Publish Bar — sits above MobileNavChrome and yields to Tier Unranked Dock */}
+      {!(format === "tiered" && unrankedCount > 0) && (
+        <div
+          className="md:hidden fixed left-0 right-0 z-40 bg-background/95 backdrop-blur-md border-t border-border px-4 py-2.5 shadow-lg"
+          style={{ bottom: "calc(3rem + env(safe-area-inset-bottom))" }}
+        >
+          <div className="flex items-center justify-between gap-3 max-w-md mx-auto">
+            <div className="flex flex-col min-w-0">
+              <span className="text-xs font-bold text-foreground truncate">
+                {name.trim() || (format === "tiered" ? "Untitled Tier List" : "Untitled List")}
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                {items.length} {items.length === 1 ? "item" : "items"}
+              </span>
+            </div>
 
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={loading || (!name.trim() && items.length === 0)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-violet-600 hover:bg-violet-700 active:scale-95 text-white font-bold text-xs rounded-xl transition-all shadow-sm shadow-violet-600/25 disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-          >
-            {loading ? (
-              <>
-                <Loader2 size={14} className="animate-spin" />
-                <span>Saving...</span>
-              </>
-            ) : (
-              <>
-                <Save size={14} />
-                <span>Publish List</span>
-              </>
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={loading || !hasLoadedDraft || savedWithoutLink || editConflict || itemPanelBusy || (!name.trim() && items.length === 0)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-violet-600 hover:bg-violet-700 active:scale-95 text-white font-bold text-xs rounded-xl transition-all shadow-sm shadow-violet-600/25 disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+            >
+              {loading ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <>
+                  <Save size={14} />
+                  <span>{isEditMode ? "Save changes" : "Publish"}</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

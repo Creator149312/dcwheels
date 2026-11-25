@@ -206,13 +206,7 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
                         <span>{count.toLocaleString()} {count === 1 ? "vote" : "votes"}</span>
                       </div>
                     </div>
-                  ) : (
-                    <div className="mt-auto pt-0.5">
-                      <span className="text-[11px] text-muted-foreground/60 font-medium group-hover:text-primary transition-colors">
-                        Tap to vote
-                      </span>
-                    </div>
-                  )}
+                  ) : null}
                 </div>
               </button>
             );
@@ -301,7 +295,7 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
               : "0 votes in poll"}
           </span>
           <span className="text-xs text-muted-foreground/60 font-medium">
-            Vote to see results
+            Tap to vote and see results
           </span>
         </div>
       )}

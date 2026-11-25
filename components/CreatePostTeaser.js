@@ -2,7 +2,7 @@
 
 import { useMemo, memo } from "react";
 import { useSession } from "next-auth/react";
-import { ImageIcon, BarChart2, User } from "lucide-react";
+import { User } from "lucide-react";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
 import { usePostComposer } from "@app/PostComposerProvider";
 
@@ -102,29 +102,6 @@ function CreatePostTeaser({
             </span>
           </div>
         </button>
-
-        {/* Subtle Quick-Post Shortcuts (Photo & VS Poll) */}
-        <div className="flex items-center gap-0.5 text-muted-foreground shrink-0">
-          <button
-            type="button"
-            onClick={(e) => handleTriggerClick(e, "photo")}
-            className="p-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted active:scale-95 transition-all flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px]"
-            title="Photo"
-            aria-label="Photo"
-          >
-            <ImageIcon className="w-[19px] h-[19px]" strokeWidth={1.85} />
-          </button>
-
-          <button
-            type="button"
-            onClick={(e) => handleTriggerClick(e, "poll")}
-            className="p-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted active:scale-95 transition-all flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px]"
-            title="Compare / VS Poll"
-            aria-label="Compare / VS Poll"
-          >
-            <BarChart2 className="w-[19px] h-[19px]" strokeWidth={1.85} />
-          </button>
-        </div>
       </div>
     </div>
   );
