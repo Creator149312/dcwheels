@@ -1,6 +1,6 @@
 import { connectMongoDB } from "@lib/mongodb";
 import Wheel from "@models/wheel";
-import { validateListDescription, validateListTitle, validateQuizSegments } from "@utils/Validator";
+import { validateListDescription, validateWheelTitle, validateQuizSegments } from "@utils/Validator";
 import { NextResponse } from "next/server";
 import { sessionUser } from "@utils/SessionData";
 import { revalidateTag } from "next/cache";
@@ -48,7 +48,7 @@ export async function POST(request) {
 
     const { title, description, data, wheelData, relatedTopics, tags, type, forkedFromWheelId, communityId } =
       await request.json();
-    let vlt = validateListTitle(title);
+    let vlt = validateWheelTitle(title);
     let vld = validateListDescription(description);
 
     if (vlt.length !== 0) error = vlt;

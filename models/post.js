@@ -178,6 +178,21 @@ const postSchema = new Schema(
       },
       default: null,
     },
+    quotedContent: {
+      type: {
+        contentType: { type: String, enum: ["list", "wheel"], required: true },
+        contentId: { type: mongoose.Schema.Types.ObjectId, required: true },
+        slug: { type: String, default: null },
+        title: { type: String, default: null },
+        authorName: { type: String, default: null },
+        authorHandle: { type: String, default: null },
+        description: { type: String, default: null },
+        image: { type: String, default: null },
+        createdAt: { type: Date, default: null },
+        _id: false,
+      },
+      default: null,
+    },
 
     sourceUrl: { type: String, default: null },
     sourceKey: { type: String, default: null },

@@ -3,6 +3,8 @@ import mongoose from "mongoose";
 import { revalidateTag } from "next/cache";
 import { connectMongoDB } from "@lib/mongodb";
 import Post from "@models/post";
+import User from "@models/user";
+import Wheel from "@models/wheel";
 import TopicPage from "@models/topicpage";
 import UnifiedList from "@models/unifiedlist";
 import { createNotification } from "@/lib/notificationService";
@@ -60,6 +62,7 @@ export async function POST(req) {
       isPublic = true,
       ogMeta = null,
       quotedPostId = null,
+      quotedContent: quotedContentInput = null,
     } = body;
 
     const imageValidation = validatePostImages(images, image, imageVariants);
@@ -139,6 +142,61 @@ export async function POST(req) {
     if (!finalContentRef && finalEntities.length > 0) {
       finalContentRef = finalEntities[0];
     } else if (finalContentRef && finalEntities.length === 0) {
+      finalEntities = [finalContentRef];
+    }
+
+    let quotedContent = null;
+    let quotedContentOwnerId = null;
+    let quotedContentModel = null;
+    if (quotedContentInput !== null) {
+      const { type: contentType, id: contentId } = quotedContentInput || {};
+      if (!["list", "wheel"].includes(contentType) || !mongoose.Types.ObjectId.isValid(contentId)) {
+        return NextResponse.json({ message: "Invalid quoted content." }, { status: 400 });
+      }
+
+      const source = contentType === "list"
+        ? await UnifiedList.findOne({
+            _id: contentId,
+            isPublic: { $ne: false },
+            isDeleted: { $ne: true },
+            isSystem: { $ne: true },
+            systemKey: { $exists: false },
+          }).select("_id userId name description slug createdAt").lean()
+        : await Wheel.findOne({
+            _id: contentId,
+            isPublic: { $ne: false },
+            isDeleted: { $ne: true },
+          }).select("_id userId title description slug wheelPreview authorName authorHandle createdAt").lean();
+
+      if (!source) {
+        return NextResponse.json({ message: "The quoted content is no longer available." }, { status: 404 });
+      }
+
+      const sourceAuthor = source.userId
+        ? await User.findById(source.userId).select("name username").lean()
+        : null;
+      const title = contentType === "list" ? source.name : source.title;
+      quotedContentOwnerId = source.userId || null;
+      quotedContentModel = contentType === "list" ? "UnifiedList" : "Wheel";
+      quotedContent = {
+        contentType,
+        contentId: source._id,
+        slug: source.slug || null,
+        title: title || "Untitled",
+        authorName: source.authorName || sourceAuthor?.name || null,
+        authorHandle: source.authorHandle || sourceAuthor?.username || null,
+        description: (source.description || "").slice(0, 300),
+        image: contentType === "wheel" ? source.wheelPreview || null : null,
+        createdAt: source.createdAt || null,
+      };
+      finalContentRef = {
+        type: contentType,
+        externalId: String(source._id),
+        slug: source.slug || null,
+        title: title || "Untitled",
+        image: quotedContent.image,
+        segmentCount: 0,
+      };
       finalEntities = [finalContentRef];
     }
 
@@ -322,6 +380,7 @@ export async function POST(req) {
       isPublic: !!isPublic,
       ogMeta,
       ...(quotedPost ? { quotedPost } : {}),
+      ...(quotedContent ? { quotedContent } : {}),
       shadowBanned: shouldShadowBan,
     });
 
@@ -348,6 +407,29 @@ export async function POST(req) {
               entityId: post._id,
               entityModel: "Post",
               message: `${actorName} quoted your post: "${masterText.slice(0, 60)}${masterText.length > 60 ? "..." : ""}"`,
+              link: postUrl,
+            })
+          );
+        }
+      }
+
+      if (quotedContent?.contentId && quotedContentModel) {
+        const sourceModel = quotedContentModel === "UnifiedList" ? UnifiedList : Wheel;
+        sideEffects.push(
+          sourceModel.updateOne(
+            { _id: quotedContent.contentId },
+            { $inc: { quoteCount: 1 } }
+          ).catch((err) => console.warn("Failed to increment content quoteCount:", err))
+        );
+        if (quotedContentOwnerId && String(quotedContentOwnerId) !== String(user._id)) {
+          sideEffects.push(
+            createNotification({
+              recipientId: quotedContentOwnerId,
+              senderId: user._id,
+              type: "QUOTE",
+              entityId: post._id,
+              entityModel: "Post",
+              message: `${actorName} quoted your ${quotedContent.contentType}: "${quotedContent.title.slice(0, 50)}${quotedContent.title.length > 50 ? "..." : ""}"`,
               link: postUrl,
             })
           );
@@ -398,6 +480,25 @@ export async function POST(req) {
     return NextResponse.json({
       id: String(post._id),
       communityId: post.communityId ? String(post.communityId) : null,
+      pollOptions: post.pollOptions.map((option) => ({
+        _id: String(option._id),
+        text: option.text,
+        image: option.image || null,
+        imageVariants: option.imageVariants || null,
+        voteCount: option.voteCount || 0,
+      })),
+      quotedPost: post.quotedPost?.postId
+        ? {
+            postId: String(post.quotedPost.postId),
+            slug: post.quotedPost.slug || null,
+            authorName: post.quotedPost.authorName || "Someone",
+            authorHandle: post.quotedPost.authorHandle || null,
+            content: post.quotedPost.content || "",
+            image: post.quotedPost.image || null,
+            hasPoll: !!post.quotedPost.hasPoll,
+            createdAt: post.quotedPost.createdAt || null,
+          }
+        : null,
       message: "Post created successfully",
     });
   } catch (err) {

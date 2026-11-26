@@ -21,7 +21,6 @@ export default function ProfileHeader({
   initialUser,
   isOwner,
   joinDate,
-  stats,
 }) {
   const [user, setUser] = useState(initialUser);
   const { data: session, update: updateSession } = useSession();

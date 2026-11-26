@@ -8,11 +8,22 @@ const { test, expect } = require("@playwright/test");
  */
 
 const TEST_USER = {
-  email: "falcondune99@example.ae",
-  password: "SandStorm$65",
+  email: process.env.E2E_TEST_EMAIL,
+  password: process.env.E2E_TEST_PASSWORD,
 };
 
+const POLL_TEST_ID = Date.now();
+const POLL_PROMPT = `E2E poll ${POLL_TEST_ID}`;
+const POLL_OPTION_A = `Option A ${POLL_TEST_ID}`;
+const POLL_OPTION_B = `Option B ${POLL_TEST_ID}`;
+const QUOTE_TEXT = `E2E quote ${POLL_TEST_ID}`;
+let createdPollId = null;
+
 async function login(page) {
+  if (!TEST_USER.email || !TEST_USER.password) {
+    throw new Error("Set E2E_TEST_EMAIL and E2E_TEST_PASSWORD to run authenticated post tests.");
+  }
+
   await page.goto("/login");
   await page.waitForSelector('input[name="email"]', { timeout: 10000 });
   // Give the client hydration a moment so the React onSubmit handler is attached.
@@ -38,7 +49,7 @@ async function openFirstPost(page) {
 }
 
 async function waitForComposer(page) {
-  const composer = page.locator('textarea[placeholder*="What\'s on your mind"]').first();
+  const composer = page.getByRole("textbox", { name: /What's (new|on your mind)/ }).first();
   await expect(composer).toBeVisible({ timeout: 10000 });
   return composer;
 }
@@ -94,7 +105,9 @@ test.describe("Posts", () => {
       await pollToggle.click();
       await page.waitForTimeout(500);
 
-      const options = page.locator('input[placeholder*="Option"]');
+      const options = page.locator(
+        'input[placeholder*="Name or title"], input[placeholder*="Choice"]'
+      );
       await expect(options.first()).toBeVisible({ timeout: 5000 });
       expect(await options.count()).toBeGreaterThanOrEqual(2);
 
@@ -284,41 +297,107 @@ test.describe("Posts", () => {
     test("should create a poll post", async ({ page }) => {
       await page.goto("/posts/create");
       const composer = await waitForComposer(page);
-      await composer.fill(`E2E poll ${Date.now()}`);
+      await composer.fill(POLL_PROMPT);
 
       const pollToggle = page.locator('button:has-text("Poll")').first();
       await expect(pollToggle).toBeVisible({ timeout: 5000 });
       await pollToggle.click();
       await page.waitForTimeout(500);
 
-      const options = page.locator('input[placeholder*="Option"]');
+      const options = page.locator(
+        'input[placeholder*="Name or title"], input[placeholder*="Choice"]'
+      );
       await expect(options.first()).toBeVisible({ timeout: 5000 });
-      await options.nth(0).fill("Option A");
-      await options.nth(1).fill("Option B");
+      await options.nth(0).fill(POLL_OPTION_A);
+      await options.nth(1).fill(POLL_OPTION_B);
 
+      const createResponse = page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/api/post/create") &&
+          response.request().method() === "POST"
+      );
       await page.click('button[type="submit"]');
-      await page.waitForTimeout(3000);
+      const response = await createResponse;
+      expect(response.status()).toBe(200);
+      createdPollId = (await response.json()).id;
 
-      await page.goto("/");
-      await page.waitForTimeout(2000);
-      await expect(page.locator('text="Option A"')).toBeVisible({ timeout: 10000 });
+      await page.goto(`/posts/${createdPollId}`);
+      await expect(page.getByText(POLL_PROMPT)).toBeVisible({ timeout: 10000 });
     });
 
     test("should vote on a poll", async ({ page }) => {
-      await page.goto("/");
-      await page.waitForTimeout(3000);
+      if (!createdPollId) {
+        test.skip("Poll creation test did not provide a post ID");
+      }
+      await page.goto(`/posts/${createdPollId}`);
+      await page.waitForTimeout(1000);
 
-      const pollPost = page.locator('article:has-text("Option A")').first();
+      const pollPost = page.locator("article").filter({ hasText: POLL_PROMPT }).first();
       if (!(await pollPost.isVisible().catch(() => false))) {
         test.skip("No poll post found");
       }
 
-      const voteButton = pollPost.locator('button:has-text("Option A")').first();
-      await voteButton.click();
-      await page.waitForTimeout(2000);
+      const voteButton = pollPost.getByRole("button", { name: POLL_OPTION_A });
+      const failVote = (route) =>
+        route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ message: "Simulated vote failure" }),
+        });
 
-      const votedIndicator = pollPost.locator('[aria-pressed="true"], .bg-primary').first();
-      expect(await votedIndicator.isVisible().catch(() => false)).toBeTruthy();
+      await page.route("**/api/post/*/vote", failVote);
+      await voteButton.click();
+      await expect(pollPost.getByText(/Tap to vote and see results/)).toBeVisible();
+      await expect(pollPost.getByText(/Voted for/)).toHaveCount(0);
+      await page.unroute("**/api/post/*/vote", failVote);
+
+      const voteResponse = page.waitForResponse(
+        (response) =>
+          response.url().includes("/api/post/") &&
+          response.url().endsWith("/vote") &&
+          response.request().method() === "POST"
+      );
+      await voteButton.click();
+      expect((await voteResponse).status()).toBe(200);
+      await expect(pollPost.getByText(/Vote recorded/)).toBeVisible();
+      await expect(voteButton.getByText("1 vote", { exact: true })).toBeVisible();
+
+      const pollUrl = `/posts/${createdPollId}`;
+      await page.reload();
+      await page.waitForTimeout(1000);
+      const persistedPoll = page.locator("article").filter({ hasText: POLL_PROMPT }).first();
+      await expect(persistedPoll.getByText(/1 vote in poll/)).toBeVisible({ timeout: 10000 });
+
+      const pollPostId = pollUrl.split("/").pop();
+      const quoteResponse = await page.context().request.post(
+        "http://localhost:3000/api/post/create",
+        {
+          data: { content: QUOTE_TEXT, quotedPostId: pollPostId },
+          headers: { Origin: "http://localhost:3000" },
+        }
+      );
+      expect(quoteResponse.status()).toBe(200);
+      const quoteResult = await quoteResponse.json();
+      await page.goto(`/posts/${quoteResult.id}`);
+
+      const persistedQuote = page.locator("article").filter({ hasText: QUOTE_TEXT }).first();
+      await expect(persistedQuote.locator(`a[href="${pollUrl}"]`)).toContainText(POLL_PROMPT, {
+        timeout: 10000,
+      });
+
+      const deleteOptions = { headers: { Origin: "http://localhost:3000" } };
+      expect(
+        (await page.context().request.delete(
+          `http://localhost:3000/api/post/${quoteResult.id}`,
+          deleteOptions
+        )).status()
+      ).toBe(200);
+      expect(
+        (await page.context().request.delete(
+          `http://localhost:3000/api/post/${pollPostId}`,
+          deleteOptions
+        )).status()
+      ).toBe(200);
     });
   });
 

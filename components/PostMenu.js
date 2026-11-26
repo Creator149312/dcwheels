@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { EyeOff, Flag, Trash2, Pencil, Share2 } from "lucide-react";
 import toast from "react-hot-toast";
+import { usePostComposer } from "@app/PostComposerProvider";
 
 const REPORT_REASONS = [
   { value: "spam", label: "Spam / bot" },
@@ -19,7 +19,7 @@ const REPORT_REASONS = [
  * logic + REPORT_REASONS) is NOT downloaded until the first click.
  */
 export default function PostMenu({ postId, isOwnPost, isLoggedIn, onHide, onClose, openLoginPrompt }) {
-  const router = useRouter();
+  const openPostComposer = usePostComposer();
   const [showReportPicker, setShowReportPicker] = useState(false);
   const [reportDone, setReportDone] = useState(false);
   const [reportSubmitting, setReportSubmitting] = useState(false);
@@ -121,7 +121,7 @@ export default function PostMenu({ postId, isOwnPost, isLoggedIn, onHide, onClos
             <>
               <button
                 onClick={() => {
-                  router.push(`/posts/create?postId=${postId}`);
+                  openPostComposer({ postId });
                   onClose();
                 }}
                 className="w-full text-left px-4 py-2.5 flex items-center gap-3 hover:bg-accent transition"

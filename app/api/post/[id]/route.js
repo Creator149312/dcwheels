@@ -3,6 +3,8 @@ import { revalidateTag, revalidatePath } from "next/cache";
 import { connectMongoDB } from "@lib/mongodb";
 import Post from "@models/post";
 import PostVote from "@models/postVote";
+import UnifiedList from "@models/unifiedlist";
+import Wheel from "@models/wheel";
 import { sessionUser } from "@utils/SessionData";
 import { cleanupBlobAssets } from "@lib/blob-cleanup";
 import { validateContentSafety } from "@lib/contentSafety";
@@ -15,7 +17,7 @@ import {
 } from "@lib/postValidation";
 
 const POST_API_PROJECTION =
-  "userId content hasTruncation authorName authorHandle authorImage title image imageVariants images ogMeta quotedPost contentRef entities communityId hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount quoteCount shareCount tags sourceUrl expiresAt";
+  "userId content hasTruncation authorName authorHandle authorImage title image imageVariants images ogMeta quotedPost quotedContent contentRef entities communityId hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount quoteCount shareCount tags sourceUrl expiresAt";
 
 function getPostImageUrls(post) {
   const images = Array.isArray(post.images) && post.images.length > 0
@@ -323,7 +325,7 @@ export async function DELETE(req, { params }) {
 
     const post = await Post.findById(id)
       .setOptions({ includeExpired: true })
-      .select("userId authorName isDeleted isPublic shadowBanned hasPoll image imageVariants images tags quotedPost")
+      .select("userId authorName isDeleted isPublic shadowBanned hasPoll image imageVariants images tags quotedPost quotedContent")
       .lean();
 
     if (!post) {
@@ -352,6 +354,20 @@ export async function DELETE(req, { params }) {
         { _id: post.quotedPost.postId, quoteCount: { $gt: 0 } },
         { $inc: { quoteCount: -1 } }
       ).catch(() => {});
+    }
+    if (wasLive && post.quotedContent?.contentId) {
+      const sourceModel =
+        post.quotedContent.contentType === "list"
+          ? UnifiedList
+          : post.quotedContent.contentType === "wheel"
+            ? Wheel
+            : null;
+      if (sourceModel) {
+        sourceModel.updateOne(
+          { _id: post.quotedContent.contentId, quoteCount: { $gt: 0 } },
+          { $inc: { quoteCount: -1 } }
+        ).catch((err) => console.warn("Failed to decrement quoted content count:", err));
+      }
     }
 
     revalidateTag(`profile-${post.userId}`);

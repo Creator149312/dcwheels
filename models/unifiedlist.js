@@ -176,6 +176,7 @@ const ListSchema = new Schema(
     diffRatio: { type: Number, default: 0, min: 0, max: 1 },
 
     commentCount: { type: Number, default: 0, min: 0 }, // denormalized from Comment; kept here for fast feed/page reads
+    quoteCount: { type: Number, default: 0, min: 0 },
     likeCount: { type: Number, default: 0, min: 0 }, // denormalized from Reaction; kept here for fast feed/page reads
     shareCount: { type: Number, default: 0, min: 0 },
     lastEngagementAt: { type: Date, default: null },

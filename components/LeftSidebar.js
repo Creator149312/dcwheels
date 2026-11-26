@@ -160,7 +160,7 @@ export default function LeftSidebar({ isOpen, onClose }) {
               href="/communities"
               title="Communities"
               className={`xl:hidden flex items-center justify-center py-2.5 px-2.5 rounded-xl transition-all ${
-                isItemActive("/communities")
+                isItemActive("/communities") || pathname.startsWith("/c/")
                   ? "bg-primary/10 text-primary font-bold shadow-2xs"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground font-semibold"
               }`}
@@ -171,7 +171,7 @@ export default function LeftSidebar({ isOpen, onClose }) {
             {followedCommunities.length > 0 ? (
               <ul className="hidden xl:block space-y-0.5">
                 {followedCommunities.map((community) => {
-                  const href = `/communities/${community.slug}`;
+                  const href = `/c/${community.slug}`;
                   const active = isItemActive(href);
                   return (
                     <li key={community.id}>
@@ -199,7 +199,7 @@ export default function LeftSidebar({ isOpen, onClose }) {
               <Link
                 href="/communities"
                 className={`hidden xl:flex items-center gap-3 py-2 px-3.5 rounded-xl transition-all ${
-                  isItemActive("/communities")
+                  isItemActive("/communities") || pathname.startsWith("/c/")
                     ? "bg-primary/10 text-primary font-bold shadow-2xs"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground font-semibold"
                 }`}
@@ -352,7 +352,7 @@ export default function LeftSidebar({ isOpen, onClose }) {
             {followedCommunities.length > 0 ? (
               <ul className="space-y-0.5">
                 {followedCommunities.map((community) => {
-                  const href = `/communities/${community.slug}`;
+                  const href = `/c/${community.slug}`;
                   const active = isItemActive(href);
                   return (
                     <li key={community.id}>
@@ -379,7 +379,7 @@ export default function LeftSidebar({ isOpen, onClose }) {
                 href="/communities"
                 onClick={onClose}
                 className={`flex items-center gap-3 px-3 py-2 rounded-xl transition-colors text-sm ${
-                  isItemActive("/communities")
+                  isItemActive("/communities") || pathname.startsWith("/c/")
                     ? "bg-primary/10 text-primary font-bold"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}

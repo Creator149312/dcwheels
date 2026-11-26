@@ -3,21 +3,24 @@
 import { memo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
 import { timeAgo } from "@utils/HelperFunctions";
-import { Play, ChevronRight, Users, MessageCircle, Repeat2 } from "lucide-react";
+import { Play, ChevronRight, Users, MessageCircle } from "lucide-react";
 import WheelMenu from "./WheelMenu";
 import { getWheelUrl } from "@utils/UrlHandler";
 import { formatTopicTagLabel } from "@lib/slug";
 import ReactionButton from "@components/ReactionButton";
 import SharePopup from "@components/SharePopup";
+import QuoteRemixMenu from "@components/QuoteRemixMenu";
 
 /**
  * WheelFeedCard — renders a full-width social feed card for a wheel.
  * Mimics the look of PostCard to sit interchangeably in the same stream.
  */
 function WheelFeedCard({ wheel, currentCommunityId = null }) {
+  const router = useRouter();
   const { data: session } = useSession();
   const openLoginPrompt = useLoginPrompt();
   const [isHidden, setIsHidden] = useState(false);
@@ -52,6 +55,9 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
     : null;
 
   const firstLetter = authorName.charAt(0).toUpperCase();
+  const handleRemixWheel = () => {
+    router.push(`/wheels/create?remix=${encodeURIComponent(wheel._id || wheel.id)}`);
+  };
 
   // If the card is hidden (e.g. deleted by owner), don't render it at all.
   // We don't show an "Undo" button here because deletion requires multiple
@@ -59,7 +65,7 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
   if (isHidden) return null;
 
   return (
-    <article className="border-b border-border/40 bg-card/60 dark:bg-muted/20 sm:shadow-2xs py-4 sm:border sm:border-border/60 sm:rounded-2xl sm:px-5 sm:py-5 transition-all duration-200 hover:bg-card hover:shadow-xs dark:hover:bg-muted/30 sm:mb-0">
+    <article className="w-full border-b border-border/40 bg-card/60 dark:bg-muted/20 sm:shadow-2xs py-4 sm:border sm:border-border/60 sm:px-5 sm:py-5 transition-all duration-200 hover:bg-card hover:shadow-xs dark:hover:bg-muted/30 sm:mb-0">
       {/* Header: Author + Time + Menu */}
       <div className="flex items-center justify-between gap-2 mb-2.5 px-4 sm:px-0">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -79,7 +85,7 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
                 <>
                   <ChevronRight size={14} className="text-muted-foreground/50 shrink-0 -mx-0.5" />
                   <Link
-                    href={`/communities/${wheel.community.slug}`}
+                    href={`/c/${wheel.community.slug}`}
                     className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/15 transition truncate max-w-[140px] sm:max-w-[180px]"
                     title={`In ${wheel.community.name}`}
                   >
@@ -208,14 +214,20 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
             )}
           </Link>
 
-          <Link
-            href={`/wheels/create?remix=${encodeURIComponent(wheel._id || wheel.id)}`}
-            aria-label="Remix wheel"
-            title="Remix and customize your own wheel"
-            className="relative inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-2.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/60 text-sm font-medium transition leading-none active:scale-95 touch-manipulation"
-          >
-            <Repeat2 size={21} strokeWidth={1.8} />
-          </Link>
+          <QuoteRemixMenu
+            content={{
+              type: "wheel",
+              id: String(wheel._id || wheel.id),
+              title: wheel.title || "Untitled Wheel",
+              slug: wheel.slug || null,
+              authorName,
+              authorHandle,
+              description: wheel.description || "",
+              image: wheel.wheelPreview || null,
+            }}
+            quoteCount={wheel.quoteCount || 0}
+            onRemix={handleRemixWheel}
+          />
 
           <SharePopup
             variant="flat"

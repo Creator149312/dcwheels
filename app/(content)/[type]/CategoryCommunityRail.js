@@ -21,7 +21,7 @@ export default function CategoryCommunityRail({ communities = [] }) {
             key={community.id}
             className="flex w-[min(82vw,300px)] shrink-0 snap-start flex-col justify-between gap-3 rounded-lg border border-border bg-card p-3 sm:w-[280px]"
           >
-            <Link href={`/communities/${community.slug}`} className="group min-w-0">
+            <Link href={`/c/${community.slug}`} className="group min-w-0">
               <span className="flex items-center gap-2">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                   <Users size={16} aria-hidden="true" />

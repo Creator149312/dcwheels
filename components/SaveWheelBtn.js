@@ -309,7 +309,7 @@ export default function SaveWheelBtn({ segmentsData }) {
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Enter a catchy title"
-                maxLength={45}
+                maxLength={100}
                 className="h-10 w-full"
               />
             </div>

@@ -275,6 +275,23 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
         slug: liveLinkedWheel.slug,
       })
     : null;
+  const quotedContentPreview = post.quotedContent?.contentId
+    ? post.quotedContent
+    : !post.quotedPost?.postId && liveLinkedList
+      ? {
+          contentType: "list",
+          contentId: liveLinkedList.externalId || liveLinkedList.id || null,
+          slug: liveLinkedList.slug || null,
+          title: liveLinkedList.title || "Untitled List",
+        }
+      : !post.quotedPost?.postId && liveLinkedWheel
+        ? {
+            contentType: "wheel",
+            contentId: liveLinkedWheel.externalId || liveLinkedWheel.id || null,
+            slug: liveLinkedWheel.slug || null,
+            title: liveLinkedWheel.title || "Untitled Wheel",
+          }
+        : null;
   const showCommunityBadge = Boolean(
     post.community?.slug &&
       post.community?.name &&
@@ -294,7 +311,7 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
   return (
     <article
       ref={articleRef}
-      className={`border-b border-border/40 bg-card/60 dark:bg-muted/20 sm:shadow-2xs py-4 sm:border sm:border-border/60 sm:rounded-2xl sm:px-5 sm:py-5 transition-all duration-200 hover:bg-card hover:shadow-xs dark:hover:bg-muted/30 sm:mb-0 ${
+      className={`w-full border-b border-border/40 bg-card/60 dark:bg-muted/20 sm:shadow-2xs py-4 sm:border sm:border-border/60 sm:px-5 sm:py-5 transition-all duration-200 hover:bg-card hover:shadow-xs dark:hover:bg-muted/30 sm:mb-0 ${
         post.isOptimistic ? "opacity-75 pointer-events-none" : ""
       }`}
     >
@@ -347,7 +364,7 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
                     className="text-muted-foreground/50 shrink-0 -mx-0.5"
                   />
                   <Link
-                    href={`/communities/${post.community.slug}`}
+                    href={`/c/${post.community.slug}`}
                     className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/15 transition truncate max-w-[140px] sm:max-w-[180px]"
                     title={`In ${post.community.name}`}
                   >
@@ -536,7 +553,7 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
       )}
 
       {/* Subtle List Source Attribution (only when linked list is still live) */}
-      {liveLinkedList && liveLinkedListUrl && (
+      {liveLinkedList && liveLinkedListUrl && !quotedContentPreview && (
         <div className="mb-3 px-4 sm:px-0">
           <Link
             href={liveLinkedListUrl}
@@ -772,6 +789,41 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
               )}
             </Link>
           )}
+        </div>
+      )}
+
+      {quotedContentPreview && (quotedContentPreview.contentId || quotedContentPreview.slug) && (
+        <div className="mb-3 px-4 sm:px-0">
+          <Link
+            href={
+              quotedContentPreview.contentType === "wheel"
+                ? getWheelUrl({
+                    id: quotedContentPreview.contentId,
+                    slug: quotedContentPreview.slug,
+                  })
+                : getListUrl({
+                    id: quotedContentPreview.contentId,
+                    slug: quotedContentPreview.slug,
+                  })
+            }
+            onClick={(event) => event.stopPropagation()}
+              aria-label={`Quoted ${quotedContentPreview.contentType}: ${quotedContentPreview.title || "Untitled"}`}
+              className="flex min-w-0 items-center gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2 transition-colors hover:bg-muted/35"
+          >
+              {quotedContentPreview.contentType === "wheel" ? (
+                <Disc3 size={14} className="shrink-0 text-primary/80" />
+              ) : (
+                <Layers size={14} className="shrink-0 text-primary/80" />
+              )}
+              <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                {quotedContentPreview.contentType}
+              </span>
+              <span className="text-muted-foreground/40">·</span>
+              <span className="min-w-0 truncate text-xs font-semibold text-foreground">
+                {quotedContentPreview.title || "Untitled"}
+              </span>
+              <ChevronRight size={14} className="ml-auto shrink-0 text-muted-foreground/60" />
+          </Link>
         </div>
       )}
 

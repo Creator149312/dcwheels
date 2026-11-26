@@ -20,13 +20,13 @@ export default function HomepageFeedsWrapper({
   const [activeTab, setActiveTab] = useState('explore');
 
   return (
-    <div className="space-y-3 px-0">
+    <div className="space-y-0 px-0">
       {status === 'authenticated' && (
-        <div className="flex items-center border-b border-border/60 px-2 sm:px-0">
+        <div className="grid grid-cols-2 border-b border-border/70">
           <button
             type="button"
             onClick={() => setActiveTab('explore')}
-            className={`relative px-4 py-2.5 text-sm font-bold transition-colors ${
+            className={`py-3 text-sm font-semibold transition-colors relative ${
               activeTab === 'explore'
                 ? 'text-foreground'
                 : 'text-muted-foreground hover:text-foreground'
@@ -34,13 +34,13 @@ export default function HomepageFeedsWrapper({
           >
             Explore
             {activeTab === 'explore' && (
-              <span className="absolute bottom-0 left-3 right-3 h-0.5 rounded-full bg-primary" />
+              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-foreground rounded-full" />
             )}
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('for-you')}
-            className={`relative px-4 py-2.5 text-sm font-bold transition-colors ${
+            className={`py-3 text-sm font-semibold transition-colors relative ${
               activeTab === 'for-you'
                 ? 'text-foreground'
                 : 'text-muted-foreground hover:text-foreground'
@@ -48,7 +48,7 @@ export default function HomepageFeedsWrapper({
           >
             For You
             {activeTab === 'for-you' && (
-              <span className="absolute bottom-0 left-3 right-3 h-0.5 rounded-full bg-primary" />
+              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-foreground rounded-full" />
             )}
           </button>
         </div>

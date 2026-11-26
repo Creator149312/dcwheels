@@ -30,7 +30,9 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
   // optionId picked by an anonymous user — triggers optimistic reveal
   const [optimisticPick, setOptimisticPick] = useState(null);
   const [voteCounts, setVoteCounts] = useState(
-    Object.fromEntries(post.pollOptions?.map((o) => [o._id, o.voteCount]) || [])
+    Object.fromEntries(
+      post.pollOptions?.map((o, idx) => [String(o._id ?? idx), o.voteCount || 0]) || []
+    )
   );
 
   if (!post.hasPoll || !post.pollOptions || post.pollOptions.length === 0) {
@@ -39,7 +41,10 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
 
   // For display, add +1 to the option the anon user clicked
   const displayCounts = optimisticPick
-    ? { ...voteCounts, [optimisticPick]: (voteCounts[optimisticPick] || 0) + 1 }
+    ? {
+        ...voteCounts,
+        [String(optimisticPick)]: (voteCounts[String(optimisticPick)] || 0) + 1,
+      }
     : voteCounts;
 
   const totalVotes = Object.values(displayCounts).reduce((a, b) => a + b, 0);
@@ -47,7 +52,12 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
 
   const handleVote = async (optionId) => {
     // If loading or already voted for this exact option, ignore
-    if (loading || (selectedOptionId && String(selectedOptionId) === String(optionId))) return;
+    if (
+      !optionId ||
+      post.isOptimistic ||
+      loading ||
+      (selectedOptionId && String(selectedOptionId) === String(optionId))
+    ) return;
 
     // Haptic feedback on mobile if supported
     if (typeof window !== "undefined" && window.navigator && window.navigator.vibrate) {
@@ -77,8 +87,9 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
       return updated;
     });
 
-    const chosen = post.pollOptions.find((o) => (o._id ?? o.id) === optionId);
-    onVoteSuccess?.(chosen?.text || "");
+    const chosen = post.pollOptions.find(
+      (o) => String(o._id ?? o.id) === String(optionId)
+    );
 
     setLoading(true);
     try {
@@ -91,23 +102,28 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
       if (res.ok) {
         const data = await res.json();
         const newCounts = Object.fromEntries(
-          data.options.map((o) => [o._id ?? o.id, o.voteCount])
+          data.options.map((o) => [String(o._id ?? o.id), o.voteCount])
         );
         setVoteCounts(newCounts);
         setOptimisticPick(null);
+        onVoteSuccess?.(chosen?.text || "");
         toast.success(isChangingVote ? "Vote updated!" : "Vote recorded!");
-      } else if (res.status === 409) {
-        toast("You already voted on this poll");
       } else {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.message || "Failed to vote");
+        const error = new Error(data.message || "Failed to vote");
+        error.alreadyVoted = res.status === 409;
+        throw error;
       }
     } catch (err) {
       // Rollback on network failure
       setSelectedOptionId(previousSelectedId);
       setVoted(previousVoted);
       setVoteCounts(previousVoteCounts);
-      toast.error(err.message || "Failed to record vote");
+      if (err.alreadyVoted) {
+        toast("You already voted on this poll");
+      } else {
+        toast.error(err.message || "Failed to record vote");
+      }
     } finally {
       setLoading(false);
     }
@@ -140,8 +156,9 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
 
         {post.pollOptions.map((option, idx) => {
           const optId = String(option._id ?? idx);
+          const canVote = !!option._id && !post.isOptimistic;
           const isSelected = selectedOptionId && String(selectedOptionId) === optId;
-          const count = displayCounts[option._id] || 0;
+          const count = displayCounts[optId] || 0;
           const percentage = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
           const hasImage = !!option.image;
 
@@ -149,8 +166,8 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
             return (
               <button
                 key={`${postId}-${option._id ?? idx}`}
-                onClick={() => handleVote(option._id)}
-                disabled={loading || (isSelected && revealBars)}
+                onClick={() => handleVote(option._id ? optId : null)}
+                disabled={!canVote || loading || (isSelected && revealBars)}
                 className={`relative w-full overflow-hidden rounded-2xl border text-left flex flex-col transition-all duration-200 group focus:outline-none focus:ring-2 focus:ring-primary/40 bg-card
                   ${
                     isSelected
@@ -216,8 +233,8 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
           return (
             <button
               key={`${postId}-${option._id ?? idx}`}
-              onClick={() => handleVote(option._id)}
-              disabled={loading || (isSelected && revealBars)}
+              onClick={() => handleVote(option._id ? optId : null)}
+              disabled={!canVote || loading || (isSelected && revealBars)}
               className={`relative w-full overflow-hidden rounded-xl sm:rounded-2xl border transition-all duration-300 group focus:outline-none focus:ring-4 focus:ring-primary/15 text-left
                 ${
                   isTwoOptions

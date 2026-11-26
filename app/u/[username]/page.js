@@ -1,17 +1,13 @@
 import { connectMongoDB } from "@lib/mongodb";
 import User from "@models/user";
-import Wheel from "@models/wheel";
-import DecisionLog from "@models/decisionLog";
+import Follow from "@models/follow";
 import { notFound, redirect } from "next/navigation";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@app/api/auth/[...nextauth]/route";
-import { getPostsForUser } from "@lib/posts";
-import { getProfileLists, getProfileWheels, buildDashboardData } from "@lib/dashboard";
+import { getProfileLists } from "@lib/dashboard";
 import { getFeedItemsSafe } from "@/lib/feedService";
 import ProfileHeader from "@components/ProfileHeader";
 import ProfileTabs from "@components/ProfileTabs";
-import CreatorParticipationSummary from "@components/CreatorParticipationSummary";
-import { getCreatorParticipation } from "@lib/creatorParticipation";
 
 /**
  * /u/[username] Profile Route
@@ -106,10 +102,11 @@ export default async function ProfilePage({ params }) {
   const FEED_PAGE_SIZE = 8;
 
   // 2. Fetch initial slices of data according to ownership permissions
-  const [allWheels, listsList, allPosts] = await Promise.all([
+  const [allWheels, listsList, allPosts, followerCount] = await Promise.all([
     getFeedItemsSafe({ userId: String(user._id), docType: "wheel", limit: FEED_PAGE_SIZE + 1, showPrivate: isOwner }),
     getProfileLists(String(user._id), !isOwner),
     getFeedItemsSafe({ userId: String(user._id), docType: "post", limit: FEED_PAGE_SIZE + 1, showPrivate: isOwner }),
+    isOwner ? Promise.resolve(0) : Follow.countDocuments({ entityType: "user", entityId: user._id }),
   ]);
 
   // Process wheels for pagination
@@ -121,17 +118,6 @@ export default async function ProfilePage({ params }) {
   const posts = allPosts.slice(0, FEED_PAGE_SIZE);
   const postsNextItem = allPosts.length > FEED_PAGE_SIZE ? allPosts[FEED_PAGE_SIZE] : null;
   const postsCursor = postsNextItem ? `${postsNextItem.createdAt}|${postsNextItem._id || postsNextItem.id}` : null;
-
-  // 3. Calculate stats based on ownership
-  const stats = isOwner 
-    ? (await buildDashboardData({ userId: String(user._id), email: user.email })).stats
-    : {
-        decisionsTotal: await DecisionLog.countDocuments({ userId: String(user._id), isPublic: true }),
-        wheelsTotal: await Wheel.countDocuments({ userId: user._id, isPublic: true }),
-        listsTotal: listsList.length,
-        streak: 0 
-      };
-  const participationStats = await getCreatorParticipation(user._id);
 
   const joinDate = new Date(user.createdAt).toLocaleDateString("en-US", {
     year: "numeric",
@@ -150,14 +136,11 @@ export default async function ProfilePage({ params }) {
           email: isOwner ? user.email : "", // Keep email private if not owner
           role: user.role,
           bio: user.bio || "",
-          followerCount: participationStats.followers,
+          followerCount,
         }}
         isOwner={isOwner}
         joinDate={joinDate}
-        stats={stats}
       />
-
-      <CreatorParticipationSummary stats={participationStats} />
 
       {/* ── Tabs: Wheels, Lists, Posts, Activity ── */}
       <ProfileTabs

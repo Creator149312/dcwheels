@@ -164,7 +164,7 @@ export default function TopicFeedCard({ topic }) {
 
   return (
     <article
-      className="border-b border-border/40 bg-card/60 dark:bg-muted/20 sm:shadow-2xs py-4 sm:border sm:border-border/60 sm:rounded-2xl sm:px-5 sm:py-5 transition-all duration-200 hover:bg-card hover:shadow-xs dark:hover:bg-muted/30 sm:mb-0 overflow-hidden"
+      className="w-full border-b border-border/40 bg-card/60 dark:bg-muted/20 sm:shadow-2xs py-4 sm:border sm:border-border/60 sm:px-5 sm:py-5 transition-all duration-200 hover:bg-card hover:shadow-xs dark:hover:bg-muted/30 sm:mb-0 overflow-hidden"
     >
       {/* Top Eyebrow / Category Bar matching PostCard header cadence */}
       <div className="flex items-center justify-between gap-2 mb-3 px-4 sm:px-0">

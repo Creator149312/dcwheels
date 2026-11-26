@@ -11,6 +11,7 @@ export const metadata = {
   title: "Fan Communities | SpinPapa",
   description:
     "Explore fan communities on SpinPapa. Follow your favorite fandoms, build tier lists, spin decision wheels, and join the debate.",
+  robots: { index: false, follow: true },
   alternates: { canonical: "https://www.spinpapa.com/communities" },
 };
 

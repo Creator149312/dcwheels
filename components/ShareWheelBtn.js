@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import apiConfig from "@utils/ApiUrlConfig";
-import { validateListDescription, validateListTitle } from "@utils/Validator";
+import { validateListDescription, validateWheelTitle } from "@utils/Validator";
 import toast from "react-hot-toast";
 import { SegmentsContext } from "@app/SegmentsContext";
 import { Button } from "@/components/ui/button";
@@ -66,7 +66,7 @@ export default function ShareWheelBtn({ segmentsData }) {
       return;
     }
 
-    let vlt = validateListTitle(title);
+    let vlt = validateWheelTitle(title);
     let vld = validateListDescription(description);
 
     if (vlt.length !== 0) {

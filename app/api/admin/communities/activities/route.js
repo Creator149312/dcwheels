@@ -198,7 +198,7 @@ export async function PATCH(request) {
       if (!activity) return NextResponse.json({ error: "Linked activity not found." }, { status: 404 });
     }
 
-    revalidatePath(`/communities/${community.slug}`);
+    revalidatePath(`/c/${community.slug}`);
     return NextResponse.json({ action, activity: formatActivity(activityType, activity, community._id) });
   } catch (error) {
     console.error("PATCH /api/admin/communities/activities error:", error);

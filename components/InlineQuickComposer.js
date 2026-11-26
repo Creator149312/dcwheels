@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { 
   X, 
@@ -10,6 +11,8 @@ import {
   Plus, 
   Layers,
   Disc3,
+  Globe,
+  Lock,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { compressImage } from "@utils/imageCompression";
@@ -18,6 +21,19 @@ import { MAX_POST_IMAGES } from "@lib/postValidation";
 import AboutTopicPicker from "@components/AboutTopicPicker";
 import CharProgressRing from "@components/CharProgressRing";
 
+function getInlineHashtags(text) {
+  const tags = new Set();
+  const tagRegex = /#([a-zA-Z0-9-_]+)/g;
+  let match;
+
+  while ((match = tagRegex.exec(text || "")) !== null) {
+    const normalized = normalizeTag(match[1]);
+    if (normalized) tags.add(normalized);
+  }
+
+  return tags;
+}
+
 export default function InlineQuickComposer({
   mode = "inline", // "inline" | "modal"
   defaultTag = "",
@@ -25,12 +41,15 @@ export default function InlineQuickComposer({
   communityId = undefined,
   communityName = "",
   communitySlug = "",
+  postId = null,
   quotedPost = null,
+  quotedContent = null,
   initialMode = "text", // "text" | "photo" | "poll"
   initialText = "",
   initialImageDataUrl = "",
   onClose,
 }) {
+  const router = useRouter();
   const { data: session } = useSession();
 
   const draftKey = useMemo(
@@ -42,6 +61,7 @@ export default function InlineQuickComposer({
   );
 
   const [text, setText] = useState(() => {
+    if (postId) return "";
     if (initialText) return initialText;
     if (typeof window === "undefined") return "";
     return sessionStorage.getItem(
@@ -61,6 +81,11 @@ export default function InlineQuickComposer({
     contentRef && !isSourceAttachmentRef ? [contentRef] : []
   );
   const [selectedTags, setSelectedTags] = useState([]);
+  const [isPublic, setIsPublic] = useState(true);
+  const [wasOriginallyPublic, setWasOriginallyPublic] = useState(false);
+  const [isLoadingEdit, setIsLoadingEdit] = useState(Boolean(postId));
+  const [editLoadError, setEditLoadError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Post images upload eagerly while the user finishes composing.
   const [postImages, setPostImages] = useState(() =>
@@ -87,6 +112,10 @@ export default function InlineQuickComposer({
   ]);
   const [pollImagePreviews, setPollImagePreviews] = useState({});
   const pollUploadPromisesRef = useRef({});
+  const isEditing = Boolean(postId);
+  const hasExistingPollVotes = isEditing && pollOptions.some(
+    (option) => Number(option.voteCount) > 0
+  );
 
   const textareaRef = useRef(null);
 
@@ -142,7 +171,7 @@ export default function InlineQuickComposer({
     }
 
     const handleKeyDown = (e) => {
-      if (e.key === "Escape" && mode === "modal" && onClose) {
+      if (e.key === "Escape" && mode === "modal" && onClose && !isSubmitting) {
         onClose();
       }
     };
@@ -162,7 +191,7 @@ export default function InlineQuickComposer({
       }
       clearTimeout(timer);
     };
-  }, [mode, initialMode, onClose]);
+  }, [mode, initialMode, onClose, isSubmitting]);
 
   // Eagerly upload any pre-attached image (e.g., Tier List snapshot or Spin Trophy Card)
   useEffect(() => {
@@ -183,11 +212,97 @@ export default function InlineQuickComposer({
     };
   }, [initialImageDataUrl, startPostImageUpload]);
 
+  useEffect(() => {
+    if (!postId) {
+      setIsLoadingEdit(false);
+      return;
+    }
+
+    let cancelled = false;
+    const loadPost = async () => {
+      try {
+        setIsLoadingEdit(true);
+        const response = await fetch(`/api/post/${encodeURIComponent(postId)}`);
+        const post = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(post.message || "Could not load post to edit.");
+        }
+        if (cancelled) return;
+
+        setText(post.content || "");
+        setSelectedCommunityId(post.communityId ? String(post.communityId) : undefined);
+        setSelectedEntities(
+          Array.isArray(post.entities) && post.entities.length > 0
+            ? post.entities
+            : post.contentRef
+              ? [post.contentRef]
+              : []
+        );
+        const inlineHashtags = getInlineHashtags(post.content || "");
+        setSelectedTags(
+          (Array.isArray(post.tags) ? post.tags : []).filter(
+            (tag) =>
+              typeof tag === "string" &&
+              !inlineHashtags.has(normalizeTag(tag))
+          )
+        );
+        const savedImages = Array.isArray(post.images) && post.images.length > 0
+          ? post.images
+          : post.image
+            ? [{ image: post.image, imageVariants: post.imageVariants }]
+            : [];
+        setPostImages(
+          savedImages
+            .filter((image) => image?.image)
+            .map((image, index) => ({
+              id: `existing-image-${index}`,
+              image: image.image,
+              preview: image.image,
+              imageVariants: image.imageVariants || null,
+              uploading: false,
+            }))
+        );
+        setHasPoll(Boolean(post.hasPoll));
+        setPollOptions(
+          post.hasPoll && Array.isArray(post.pollOptions)
+            ? post.pollOptions.map((option) => ({
+                _id: String(option._id),
+                text: option.text || "",
+                image: option.image || "",
+                imageVariants: option.imageVariants || null,
+                voteCount: Number(option.voteCount) || 0,
+              }))
+            : [{ text: "", image: "" }, { text: "", image: "" }]
+        );
+        setIsPublic(post.isPublic !== false);
+        setWasOriginallyPublic(post.isPublic !== false);
+      } catch (loadError) {
+        if (!cancelled) {
+          setEditLoadError(loadError.message || "Could not load post to edit.");
+        }
+      } finally {
+        if (!cancelled) setIsLoadingEdit(false);
+      }
+    };
+
+    loadPost();
+    return () => {
+      cancelled = true;
+    };
+  }, [postId]);
+
+  useEffect(() => {
+    if (!textareaRef.current) return;
+    textareaRef.current.style.height = "auto";
+    const maxHeight = mode === "modal" ? 220 : 180;
+    textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, maxHeight)}px`;
+  }, [mode, text]);
+
   // Adjust textarea height automatically & persist draft
   const handleTextChange = (e) => {
     const val = e.target.value;
     setText(val);
-    if (typeof window !== "undefined") {
+    if (!isEditing && typeof window !== "undefined") {
       if (val.trim()) {
         sessionStorage.setItem(draftKey, val);
       } else {
@@ -336,7 +451,7 @@ export default function InlineQuickComposer({
         { text: "", image: "" },
         { text: "", image: "" },
       ]);
-    } else {
+    } else if (!hasExistingPollVotes) {
       setPollOptions((prev) => prev.slice(0, 2));
       setPollImagePreviews((prev) => {
         const next = { ...prev };
@@ -351,6 +466,7 @@ export default function InlineQuickComposer({
   const handleSubmit = async (e) => {
     e?.preventDefault();
     setError("");
+    if (isLoadingEdit || editLoadError || isSubmitting) return;
 
     const trimmed = text.trim();
     if (!trimmed) {
@@ -380,10 +496,19 @@ export default function InlineQuickComposer({
           return;
         }
       }
+      if (
+        hasExistingPollVotes &&
+        pollOptions.some((option) => Number(option.voteCount) > 0 && !option.text?.trim())
+      ) {
+        setError("Poll options with votes cannot be removed.");
+        return;
+      }
     }
 
     // Snapshot current state before closing the modal
-    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const tempId = isEditing
+      ? null
+      : `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const snapshotPostImages = postImages.map((image) => ({ ...image }));
     const snapshotPostImagePromises = { ...postImageUploadPromisesRef.current };
     const snapshotPollOptions = hasPoll
@@ -398,6 +523,12 @@ export default function InlineQuickComposer({
     const quotedPostId = quotedPost
       ? String(quotedPost._id || quotedPost.id || quotedPost.postId)
       : undefined;
+    const quotedContentInput = quotedContent
+      ? {
+          type: quotedContent.type,
+          id: String(quotedContent.id || quotedContent.contentId || ""),
+        }
+      : undefined;
 
     // Build tags: explicit custom topic first (so tags[0] is the primary topic),
     // followed by defaultTag and any inline #hashtags typed in the body.
@@ -406,17 +537,16 @@ export default function InlineQuickComposer({
     if (normDefault && !tags.includes(normDefault)) {
       tags.push(normDefault);
     }
-    const tagRegex = /#([a-zA-Z0-9-_]+)/g;
-    let match;
-    while ((match = tagRegex.exec(trimmed)) !== null) {
-      const normalized = normalizeTag(match[1]);
-      if (normalized && !tags.includes(normalized)) {
-        tags.push(normalized);
+    for (const hashtag of getInlineHashtags(trimmed)) {
+      if (!tags.includes(hashtag)) {
+        tags.push(hashtag);
       }
     }
 
-    // 1. Optimistically prepend to the feed and close modal immediately
-    if (typeof window !== "undefined") {
+    setIsSubmitting(true);
+
+    // New posts are optimistic; edits stay open until the PATCH succeeds.
+    if (!isEditing && typeof window !== "undefined") {
       sessionStorage.removeItem(draftKey);
       window.dispatchEvent(
         new CustomEvent("spinpapa:postCreated", {
@@ -448,13 +578,14 @@ export default function InlineQuickComposer({
             entities: snapshotEntities,
             communityId: snapshotCommunityId || null,
             quotedPost: quotedPost || null,
-            isPublic: true,
+            quotedContent: quotedContent || null,
+            isPublic,
           },
         })
       );
     }
 
-    if (onClose) onClose();
+    if (!isEditing && onClose) onClose();
 
     try {
       // 2. Resolve post images (already uploaded eagerly, or await in-flight uploads)
@@ -504,11 +635,42 @@ export default function InlineQuickComposer({
         );
       }
 
-      // 4. Create post via API
-      const res = await fetch("/api/post/create", {
-        method: "POST",
+      const payload = {
+        content: trimmed,
+        images: finalPostImages,
+        image: primaryImage?.image || null,
+        imageVariants: primaryImage?.imageVariants || null,
+        hasPoll,
+        pollOptions: hasPoll ? finalPollOptions : [],
+        tags,
+        contentRef: activeRef,
+        entities: snapshotEntities,
+        communityId: snapshotCommunityId,
+        ...(isEditing ? {} : {
+          ...(quotedPostId ? { quotedPostId } : {}),
+          ...(quotedContentInput ? { quotedContent: quotedContentInput } : {}),
+        }),
+        isPublic,
+      };
+      const res = await fetch(
+        isEditing ? `/api/post/${encodeURIComponent(postId)}` : "/api/post/create",
+        {
+        method: isEditing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+        body: JSON.stringify(payload),
+        }
+      );
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || `Failed to ${isEditing ? "update" : "publish"} post`);
+      }
+
+      const result = await res.json();
+      if (isEditing) {
+        const updatedPost = {
+          _id: String(postId),
+          id: String(postId),
           content: trimmed,
           images: finalPostImages,
           image: primaryImage?.image || null,
@@ -518,18 +680,23 @@ export default function InlineQuickComposer({
           tags,
           contentRef: activeRef,
           entities: snapshotEntities,
-          communityId: snapshotCommunityId,
-          ...(quotedPostId ? { quotedPostId } : {}),
-          isPublic: true,
-        }),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.message || "Failed to publish post");
+          communityId: result.communityId ?? snapshotCommunityId ?? null,
+          isPublic,
+        };
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("spinpapa:postUpdated", {
+              detail: { postId: String(postId), updatedPost },
+            })
+          );
+        }
+        router.refresh();
+        toast.success("Post updated");
+        onClose?.();
+        return;
       }
 
-      const { id, communityId: createdCommunityId } = await res.json();
+      const { id, communityId: createdCommunityId } = result;
 
       if (typeof window !== "undefined") {
         window.dispatchEvent(
@@ -543,8 +710,9 @@ export default function InlineQuickComposer({
                 image: primaryImage?.image || null,
                 imageVariants: primaryImage?.imageVariants || null,
                 pollOptions: hasPoll
-                  ? finalPollOptions.map((o) => ({ ...o, voteCount: 0 }))
+                  ? result.pollOptions || finalPollOptions.map((o) => ({ ...o, voteCount: 0 }))
                   : [],
+                quotedPost: result.quotedPost || null,
                 communityId:
                   createdCommunityId !== undefined
                     ? createdCommunityId
@@ -557,7 +725,7 @@ export default function InlineQuickComposer({
 
       toast.success("Published!");
     } catch (err) {
-      if (typeof window !== "undefined") {
+      if (!isEditing && typeof window !== "undefined") {
         sessionStorage.setItem(draftKey, trimmed);
         window.dispatchEvent(
           new CustomEvent("spinpapa:postFailed", {
@@ -565,7 +733,14 @@ export default function InlineQuickComposer({
           })
         );
       }
-      toast.error(err.message || "Failed to publish post. Draft restored.");
+      if (isEditing) {
+        setError(err.message || "Failed to update post.");
+        toast.error(err.message || "Failed to update post.");
+      } else {
+        toast.error(err.message || "Failed to publish post. Draft restored.");
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -600,12 +775,13 @@ export default function InlineQuickComposer({
           <button
             type="button"
             onClick={onClose}
+            disabled={isSubmitting}
             className="justify-self-start text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
           >
             Cancel
           </button>
           <span className="justify-self-center text-sm font-bold text-foreground">
-            New post
+            {isEditing ? "Edit post" : "New post"}
           </span>
           <div />
         </div>
@@ -764,7 +940,9 @@ export default function InlineQuickComposer({
               <button
                 type="button"
                 onClick={() => setHasPoll(false)}
-                className="text-xs text-muted-foreground hover:text-destructive transition"
+                disabled={hasExistingPollVotes}
+                title={hasExistingPollVotes ? "A poll with votes cannot be removed" : "Remove poll"}
+                className="text-xs text-muted-foreground hover:text-destructive transition disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Cancel Poll
               </button>
@@ -853,7 +1031,8 @@ export default function InlineQuickComposer({
               <button
                 type="button"
                 onClick={handleToggleAddOptions}
-                className="text-xs font-bold text-primary hover:underline flex items-center gap-1"
+                disabled={pollOptions.length > 2 && hasExistingPollVotes}
+                className="text-xs font-bold text-primary hover:underline flex items-center gap-1 disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
               >
                 {pollOptions.length === 2 ? (
                   <>
@@ -891,6 +1070,21 @@ export default function InlineQuickComposer({
                 alt="Quoted post"
                 className="w-12 h-12 rounded-lg object-cover shrink-0 border border-border/50"
               />
+            )}
+          </div>
+        )}
+        {quotedContent && (
+          <div className="mt-2 rounded-xl border border-border/70 bg-muted/30 p-3">
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Quoting {quotedContent.type === "wheel" ? "Wheel" : "List"}
+            </p>
+            <p className="mt-1 truncate text-xs font-bold text-foreground">
+              {quotedContent.title || "Untitled"}
+            </p>
+            {quotedContent.description && (
+              <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                {quotedContent.description}
+              </p>
             )}
           </div>
         )}
@@ -947,15 +1141,34 @@ export default function InlineQuickComposer({
 
         {/* Char progress ring + Submit button */}
         <div className="flex items-center gap-2.5">
+          {isEditing && (
+            <button
+              type="button"
+              onClick={() => setIsPublic((current) => !current)}
+              disabled={wasOriginallyPublic}
+              title={
+                wasOriginallyPublic
+                  ? "Public posts cannot be made private"
+                  : isPublic
+                    ? "This post is public. Click to save it as a private draft."
+                    : "This post is a private draft. Click to publish it."
+              }
+              className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold text-muted-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-70"
+            >
+              {isPublic ? <Globe size={13} /> : <Lock size={13} />}
+              <span>{isPublic ? "Public" : "Private"}</span>
+            </button>
+          )}
           <CharProgressRing length={text.length} max={600} />
 
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={isImageBusy || !text.trim()}
+            disabled={isImageBusy || !text.trim() || isSubmitting || isLoadingEdit || Boolean(editLoadError)}
             className="px-4 py-1.5 rounded-full bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 shadow-xs active:scale-95"
           >
-            Post
+            {isSubmitting && <Loader2 size={13} className="animate-spin" />}
+            {isEditing ? "Save changes" : "Post"}
           </button>
         </div>
       </div>
@@ -967,7 +1180,7 @@ export default function InlineQuickComposer({
     return (
       <div className="fixed inset-0 z-[100] flex flex-col justify-end md:justify-center items-center bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
         {/* Backdrop tap to dismiss */}
-        <div className="absolute inset-0" onClick={onClose} />
+        <div className="absolute inset-0"         onClick={isSubmitting ? undefined : onClose} />
 
         {/* Sheet Container */}
         <div
@@ -977,7 +1190,23 @@ export default function InlineQuickComposer({
         >
           {/* Mobile Drag Indicator */}
           <div className="w-12 h-1.5 bg-muted-foreground/30 rounded-full mx-auto mb-2 md:hidden" />
-          {formContent}
+          {isEditing && isLoadingEdit ? (
+            <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
+              <Loader2 size={18} className="animate-spin" />
+              Loading post…
+            </div>
+          ) : isEditing && editLoadError ? (
+            <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-center">
+              <p role="alert" className="text-sm text-destructive">{editLoadError}</p>
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-full bg-muted px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted/80"
+              >
+                Close
+              </button>
+            </div>
+          ) : formContent}
         </div>
       </div>
     );

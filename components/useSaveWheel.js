@@ -386,7 +386,7 @@ export function useSaveWheel({ createdBy, segData, wheelData, wheelType }) {
       : undefined;
 
     try {
-      const titleToStore = sanitizeInputForDB(title);
+      const titleToStore = title.trim();
       const descriptionToStore = sanitizeInputForDB(description);
 
       // Upload any pending base64 segment/center images to Blob storage

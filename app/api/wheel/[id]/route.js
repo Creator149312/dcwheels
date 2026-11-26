@@ -2,7 +2,7 @@ import { connectMongoDB } from "@lib/mongodb";
 import Wheel from "@models/wheel";
 import { NextResponse } from "next/server";
 import { sessionUser } from "@utils/SessionData";
-import { validateQuizSegments } from "@utils/Validator";
+import { validateQuizSegments, validateWheelTitle } from "@utils/Validator";
 import { revalidateTag, revalidatePath } from "next/cache";
 import mongoose from "mongoose";
 import { syncWheelIndexedState } from "@lib/wheelIndexGate";
@@ -32,6 +32,10 @@ export async function PUT(request, { params }) {
     const { id } = params;
     const { title, description, data, wheelData, relatedTopics, tags, type, updatedAt, communityId } =
       await request.json();
+    const titleError = validateWheelTitle(title);
+    if (titleError) {
+      return NextResponse.json({ error: titleError }, { status: 400 });
+    }
 
     await connectMongoDB();
     const existing = await Wheel.findById(id).select("userId updatedAt wheelType communityId").lean();

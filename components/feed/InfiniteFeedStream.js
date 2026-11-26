@@ -25,7 +25,7 @@ const EntityQuickViewSheet = dynamic(
 
 const PREVIEWABLE_ENTITY_TYPES = new Set(["anime", "movie", "game", "character"]);
 
-const FEED_LAYOUT = { adInterval: 6, wheelCadence: 4, listPosition: 2, topicPosition: 5 };
+const FEED_LAYOUT = { adInterval: 6, topicPosition: 5 };
 const EMPTY_RELATED = [];
 
 function RelatedTopicCard({ related, onPreview }) {
@@ -58,9 +58,9 @@ function RelatedTopicCard({ related, onPreview }) {
           isTopicPageId: true,
         });
       }}
-      className="flex-shrink-0 w-28 sm:w-32 bg-background hover:bg-accent/40 border border-border/40 rounded-xl overflow-hidden transition-all duration-200 hover:scale-[1.03] group flex flex-col shadow-sm"
+      className="block w-[142px] sm:w-[160px] flex-shrink-0 snap-start group"
     >
-      <div className="relative aspect-[3/4] bg-muted overflow-hidden flex-shrink-0">
+      <div className="relative aspect-[2/3] bg-muted border border-border/50 rounded-xl overflow-hidden transition-all duration-200 shadow-2xs">
         {related.cover ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -69,19 +69,20 @@ function RelatedTopicCard({ related, onPreview }) {
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center">
+          <div className="w-full h-full flex items-center justify-center p-3">
             <span className="text-xs text-muted-foreground/60">No Cover</span>
           </div>
         )}
-      </div>
-      <div className="p-2 flex flex-col justify-between flex-1 min-w-0">
-        <p className="text-[11px] sm:text-xs font-bold text-foreground line-clamp-2 leading-tight group-hover:text-primary transition-colors">
-          {relatedTitle}
-        </p>
-        <p className="text-[9px] sm:text-[10px] text-muted-foreground uppercase font-bold tracking-wider mt-1">
+        <span className="absolute left-2 top-2 rounded-md border border-black/10 bg-black/75 px-1.5 py-0.5 text-[10px] font-bold leading-none uppercase text-white shadow-sm">
           {related.type}
-        </p>
+        </span>
       </div>
+      <span
+        title={relatedTitle}
+        className="mt-1 block truncate text-[11px] leading-4 text-muted-foreground"
+      >
+        {relatedTitle}
+      </span>
     </a>
   );
 }
@@ -126,25 +127,22 @@ function RelatedTopicCarousel({ title = "Recommended for You", relatedPages = []
   if (!relatedPages || relatedPages.length === 0) return null;
 
   return (
-    <div className="relative group/carousel my-2 bg-muted/20 border-y sm:border border-border/40 sm:rounded-2xl py-4 sm:p-5">
-      <div className="flex items-center justify-between mb-3 px-4 sm:px-0">
-        <div className="flex items-center gap-1.5">
-          <span className="w-1 h-3.5 rounded-full bg-primary inline-block" />
-          <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-muted-foreground">
-            {title}
-          </h3>
-        </div>
+    <article className="w-full border-b border-border/40 bg-card/60 dark:bg-muted/20 sm:shadow-2xs py-4 sm:border sm:border-border/60 sm:px-5 sm:py-5 transition-all duration-200 hover:bg-card hover:shadow-xs dark:hover:bg-muted/30 sm:mb-0">
+      <div className="mb-3 flex items-center justify-between gap-2 px-4 sm:px-0">
+        <h3 className="text-[15px] sm:text-base font-bold leading-snug text-foreground">
+          {title}
+        </h3>
         <span className="text-[11px] font-semibold text-muted-foreground/50 sm:hidden">
           Swipe →
         </span>
       </div>
 
-      <div className="relative">
+      <div className="relative group/carousel mb-2">
         {/* Left Arrow Button */}
         {arrows.left && (
           <button
             onClick={() => scroll("left")}
-            className="absolute -left-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-card/90 border border-border shadow-md backdrop-blur-sm hidden md:flex items-center justify-center text-foreground hover:bg-primary hover:text-primary-foreground transition-all duration-200"
+            className="hidden sm:flex items-center justify-center absolute left-2 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-background/90 border border-border/80 text-foreground shadow-md opacity-0 group-hover/carousel:opacity-100 transition-opacity hover:bg-background"
             aria-label="Scroll Left"
           >
             <ChevronLeft size={16} />
@@ -154,13 +152,15 @@ function RelatedTopicCarousel({ title = "Recommended for You", relatedPages = []
         {/* Scrollable Container */}
         <div
           ref={scrollRef}
-          className="flex gap-3 sm:gap-4 overflow-x-auto pb-1 px-4 sm:px-0 scroll-smooth snap-x [&::-webkit-scrollbar]:hidden"
-          style={{ scrollbarWidth: "none" }}
+          className="flex items-stretch gap-2.5 overflow-x-auto pb-2 snap-x snap-mandatory px-4 sm:px-0 scrollbar-hide"
+          style={{ scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}
         >
           {relatedPages.slice(0, 10).map((related) => (
-            <div key={String(related._id)} className="snap-start flex-shrink-0">
-              <RelatedTopicCard related={related} onPreview={setPreviewEntity} />
-            </div>
+            <RelatedTopicCard
+              key={String(related._id)}
+              related={related}
+              onPreview={setPreviewEntity}
+            />
           ))}
         </div>
 
@@ -168,7 +168,7 @@ function RelatedTopicCarousel({ title = "Recommended for You", relatedPages = []
         {arrows.right && (
           <button
             onClick={() => scroll("right")}
-            className="absolute -right-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-card/90 border border-border shadow-md backdrop-blur-sm hidden md:flex items-center justify-center text-foreground hover:bg-primary hover:text-primary-foreground transition-all duration-200"
+            className="hidden sm:flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-background/90 border border-border/80 text-foreground shadow-md opacity-0 group-hover/carousel:opacity-100 transition-opacity hover:bg-background"
             aria-label="Scroll Right"
           >
             <ChevronRight size={16} />
@@ -182,7 +182,7 @@ function RelatedTopicCarousel({ title = "Recommended for You", relatedPages = []
           onClose={() => setPreviewEntity(null)}
         />
       )}
-    </div>
+    </article>
   );
 }
 
@@ -315,20 +315,41 @@ export default function InfiniteFeedStream({
       setStableItems((prev) => prev.filter((item) => (item._id || item.id) !== tempId));
     };
 
+    const handlePostUpdated = (e) => {
+      const { postId, updatedPost } = e.detail || {};
+      if (!postId || !updatedPost) return;
+      const updatedPostId = String(postId);
+      setStableItems((prev) =>
+        prev.flatMap((item) => {
+          if (String(item._id || item.id) !== updatedPostId) return [item];
+          if (communityId && String(updatedPost.communityId || "") !== String(communityId)) {
+            return [];
+          }
+          return [{
+            ...item,
+            ...updatedPost,
+            _id: updatedPostId,
+            id: updatedPostId,
+            docType: "post",
+          }];
+        })
+      );
+    };
+
     window.addEventListener("spinpapa:postCreated", handleNewPost);
     window.addEventListener("spinpapa:postConfirmed", handlePostConfirmed);
     window.addEventListener("spinpapa:postFailed", handlePostFailed);
+    window.addEventListener("spinpapa:postUpdated", handlePostUpdated);
     return () => {
       window.removeEventListener("spinpapa:postCreated", handleNewPost);
       window.removeEventListener("spinpapa:postConfirmed", handlePostConfirmed);
       window.removeEventListener("spinpapa:postFailed", handlePostFailed);
+      window.removeEventListener("spinpapa:postUpdated", handlePostUpdated);
     };
   }, [communityId]);
 
   const renderItem = useCallback((item, index) => {
     const showRecommendations = index === 2 && relatedPages.length > 0;
-    const previousStage = index > 0 ? stableItems[index - 1]?._feedStage : null;
-    const showStageLabel = item._feedStage && item._feedStage !== previousStage;
 
     if (item.isAdMarker) {
       return <AdsUnit slot="4694567949" />;
@@ -336,13 +357,6 @@ export default function InfiniteFeedStream({
 
     return (
       <>
-        {showStageLabel && (
-          <div className="border-t border-border pt-4 mt-2 mb-1">
-            <p className="text-xs font-semibold text-muted-foreground">
-              {item._feedStageLabel || (item._feedStage === "community" ? "More from this community" : "More recommendations")}
-            </p>
-          </div>
-        )}
         {showRecommendations && (
           <RelatedTopicCarousel title="Recommended for You" relatedPages={relatedPages} />
         )}
@@ -358,7 +372,7 @@ export default function InfiniteFeedStream({
         ) : null}
       </>
     );
-  }, [relatedPages, currentContextId, communityId, stableItems]);
+  }, [relatedPages, currentContextId, communityId]);
 
   if (!items || items.length === 0) {
     if (error && !loadingMore) {
@@ -402,7 +416,7 @@ export default function InfiniteFeedStream({
   }
 
   return (
-    <div className="flex flex-col space-y-0 sm:space-y-6 sm:mt-6 max-w-2xl border-border">
+    <div className="flex w-full max-w-2xl flex-col border-border">
       <VirtualizedFeed
         items={stableItems}
         renderItem={renderItem}

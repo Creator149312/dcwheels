@@ -65,6 +65,10 @@ export async function POST(req, { params }) {
       return NextResponse.json({ message: "This post doesn't have a poll" }, { status: 400 });
     }
 
+    if (!post.pollOptions.some((option) => String(option._id) === String(optionId))) {
+      return NextResponse.json({ message: "Option not found" }, { status: 404 });
+    }
+
     // Find existing vote for this user or guest
     const voteQuery = userId
       ? { postId: id, userId }

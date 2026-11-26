@@ -201,7 +201,7 @@ export default function CommunityHubClient({
   const handleCopyLink = async () => {
     setMenuOpen(false);
     try {
-      const url = `${window.location.origin}/communities/${community.slug}`;
+      const url = `${window.location.origin}/c/${community.slug}`;
       await navigator.clipboard.writeText(url);
       toast.success("Community link copied");
     } catch {
@@ -215,7 +215,7 @@ export default function CommunityHubClient({
       : null;
 
   return (
-    <main className="mx-auto min-h-screen max-w-2xl px-4 py-6 sm:px-6">
+    <main className="mx-auto min-h-screen max-w-2xl px-0 py-6">
       {/* Clean Threads-style Header */}
       <header className="pb-4">
         <div className="flex items-start justify-between gap-3">
@@ -417,7 +417,7 @@ export default function CommunityHubClient({
         )}
 
         {/* Community Feed Stream */}
-        <section className="p-0 sm:p-3" aria-label="Community activity">
+        <section aria-label="Community activity">
           <InfiniteFeedStream
             key={`${community.id}-${sortTab}-${docFilter}`}
             communityId={community.id}

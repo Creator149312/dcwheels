@@ -32,7 +32,9 @@ export function PostComposerProvider({ children }) {
           communityId={composerProps.communityId}
           communityName={composerProps.communityName || ""}
           communitySlug={composerProps.communitySlug || ""}
+          postId={composerProps.postId || null}
           quotedPost={composerProps.quotedPost || null}
+          quotedContent={composerProps.quotedContent || null}
           initialMode={composerProps.initialMode || "text"}
           initialText={composerProps.initialText || ""}
           initialImageDataUrl={composerProps.initialImageDataUrl || ""}

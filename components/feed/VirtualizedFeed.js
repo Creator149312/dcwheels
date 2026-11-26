@@ -23,7 +23,7 @@ const RenderedRow = memo(function RenderedRow({ item, index, renderItem, measure
     measure(index, node);
   }, [index, register, measure]);
   return (
-    <div data-vc-index={index} ref={setRef} className="mb-0 sm:mb-5">
+    <div data-vc-index={index} ref={setRef} className="mb-0 w-full">
       {renderItem(item, index)}
     </div>
   );
@@ -36,7 +36,7 @@ const PlaceholderRow = memo(function PlaceholderRow({ index, height, register })
       data-vc-index={index}
       ref={setRef}
       style={{ height, minHeight: height }}
-      className="w-full mb-0 sm:mb-5"
+      className="w-full"
       aria-hidden="true"
     />
   );
@@ -61,7 +61,7 @@ export default function VirtualizedFeed({
   if (!items || items.length === 0) return null;
 
   return (
-    <div className="relative" data-testid="virtualized-feed">
+    <div className="relative w-full" data-testid="virtualized-feed">
       {items.map((item, index) => {
         const isVisible = visible.has(index);
         const height = getHeight(index);

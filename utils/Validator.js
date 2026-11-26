@@ -69,6 +69,23 @@ export const validateListTitle = (input) => {
   return err.length === 0 ? "" : err;
 };
 
+export const validateWheelTitle = (input) => {
+  if (typeof input !== "string" || !input.trim()) {
+    return "Wheel title is required!";
+  }
+  if (input.length < 4) {
+    return "Wheel title must be at least 4 characters long";
+  }
+  if (input.length > 100) {
+    return "Wheel title cannot exceed 100 characters";
+  }
+  if (/[\u0000-\u001F\u007F-\u009F]/.test(input)) {
+    return "Wheel title cannot contain control characters";
+  }
+
+  return "";
+};
+
 export const validateListDescription = (input) => {
   let err = "";
 
@@ -159,7 +176,7 @@ export const validateWheel = ({ title, description, wheelType, segData }) => {
     return "Wheel data is required and must contain at least 1 option.";
   }
 
-  const titleErr = validateListTitle(title);
+  const titleErr = validateWheelTitle(title);
   if (titleErr) return titleErr;
 
   const descErr = validateListDescription(description);

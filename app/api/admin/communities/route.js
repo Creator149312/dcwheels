@@ -507,7 +507,7 @@ export async function PATCH(request) {
     await community.save();
     invalidateCommunityScopeCache();
     affectedSlugs.add(community.slug);
-    for (const slug of affectedSlugs) revalidatePath(`/communities/${slug}`);
+    for (const slug of affectedSlugs) revalidatePath(`/c/${slug}`);
     return NextResponse.json({ community: community.toObject() });
   } catch (error) {
     return respondError(error);

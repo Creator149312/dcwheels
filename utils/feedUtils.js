@@ -4,16 +4,22 @@
  * Major platforms (Instagram/YouTube/Facebook) use a "Rule-based Slotting" system.
  * This separates the DATA (Fetched from DB) from the PLACEMENT (UX rules).
  *
- * Target blend: ~60% posts / ~25% wheels / ~15% lists.
+ * Target blend: 60% posts / 25% lists / 15% wheels over each 40-item cycle.
  * When posts are sparse, remaining wheels/lists fill the tail (each once).
  */
+const FEED_MIX_PATTERN = [
+  "post", "post", "list", "post", "post", "list", "post", "wheel",
+  "post", "post", "list", "post", "wheel", "post", "list", "post",
+  "post", "list", "post", "post", "list", "post", "wheel", "post",
+  "post", "post", "list", "post", "post", "wheel", "list", "post",
+  "post", "post", "list", "wheel", "post", "list", "wheel", "post",
+];
+
 export function buildStandardFeed(items = [], options = {}) {
   const {
-    wheelCadence = 4,   // 1 wheel every 4 slots (~25%)
-    listPosition = 2,   // Batch-relative slot for the server-injected list
     topicPosition = 5,  // Batch-relative slot for the server-injected TopicPage card (after ~5 posts)
     adInterval = 7,     // Ads every 7 items
-    slotOffset = 0,     // Continue cadence from a previous batch (infinite scroll)
+    slotOffset = 0,     // Continue the mix pattern from a previous batch
   } = options;
 
   if (!items || items.length === 0) return [];
@@ -47,14 +53,30 @@ export function buildStandardFeed(items = [], options = {}) {
   const total = posts.length + wheels.length + lists.length + topics.length;
   let p = 0, w = 0, l = 0, t = 0;
   while (finalFeed.length < total) {
-    const slot = slotOffset + finalFeed.length + 1;
-    if (l < lists.length && finalFeed.length === listPosition) finalFeed.push(lists[l++]);
-    else if (t < topics.length && finalFeed.length === topicPosition) finalFeed.push(topics[t++]);
-    else if (w < wheels.length && (slot % wheelCadence === 0 || p >= posts.length)) finalFeed.push(wheels[w++]);
-    else if (p < posts.length) finalFeed.push(posts[p++]);
+    if (t < topics.length && finalFeed.length === topicPosition) {
+      finalFeed.push(topics[t++]);
+      continue;
+    }
+
+    const preferredType =
+      FEED_MIX_PATTERN[(slotOffset + finalFeed.length) % FEED_MIX_PATTERN.length];
+    const fallbackTypes =
+      preferredType === "post"
+        ? ["post", "list", "wheel"]
+        : preferredType === "list"
+          ? ["list", "post", "wheel"]
+          : ["wheel", "post", "list"];
+
+    const nextType = fallbackTypes.find((type) =>
+      type === "post" ? p < posts.length :
+      type === "list" ? l < lists.length :
+      w < wheels.length
+    );
+
+    if (nextType === "post") finalFeed.push(posts[p++]);
+    else if (nextType === "list") finalFeed.push(lists[l++]);
+    else if (nextType === "wheel") finalFeed.push(wheels[w++]);
     else if (t < topics.length) finalFeed.push(topics[t++]);
-    else if (l < lists.length) finalFeed.push(lists[l++]);
-    else finalFeed.push(wheels[w++]);
   }
 
   // 3. Ads on absolute positions so cadence continues across batches.

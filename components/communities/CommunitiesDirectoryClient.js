@@ -138,7 +138,7 @@ export default function CommunitiesDirectoryClient({ communities = [] }) {
             >
               <div>
                 <div className="flex items-start justify-between gap-3">
-                  <Link href={`/communities/${community.slug}`} className="group flex items-center gap-3 min-w-0">
+                  <Link href={`/c/${community.slug}`} className="group flex items-center gap-3 min-w-0">
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                       <Users size={18} aria-hidden="true" />
                     </span>
@@ -180,7 +180,7 @@ export default function CommunitiesDirectoryClient({ communities = [] }) {
                   ))}
                 </div>
                 <Link
-                  href={`/communities/${community.slug}`}
+                  href={`/c/${community.slug}`}
                   className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline shrink-0"
                 >
                   <span>Explore</span>

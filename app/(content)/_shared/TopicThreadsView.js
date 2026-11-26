@@ -414,7 +414,7 @@ export function TopicFeedShell({
       )}
 
       {/* Feed Stream */}
-      <div className="p-0 sm:p-3">
+      <div className="w-full">
         <InfiniteFeedStream
           key={`${type}-${relatedId || tag}-${sortTab}-${docFilter}`}
           initialItems={sortTab === "top" && docFilter === "post,wheel,list" ? initialFeed : []}

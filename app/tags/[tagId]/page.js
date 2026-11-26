@@ -217,7 +217,7 @@ export default async function TagDetailPage({ params }) {
         {matchingCommunity && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
             <Link
-              href={`/communities/${matchingCommunity.slug}`}
+              href={`/c/${matchingCommunity.slug}`}
               className="group flex items-center gap-3 min-w-0 flex-1"
             >
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">

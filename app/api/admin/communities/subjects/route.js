@@ -226,7 +226,7 @@ export async function PATCH(request) {
     }
 
     invalidateCommunityScopeCache();
-    revalidatePath(`/communities/${community.slug}`);
+    revalidatePath(`/c/${community.slug}`);
     const topicPath = getTopicPagePath(topicPage);
     if (topicPath) revalidatePath(topicPath);
 

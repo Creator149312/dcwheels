@@ -264,7 +264,7 @@ export default function MobileNavChrome({ onToggleSidebar }) {
             href="/communities"
             label="Communities"
             icon={Users}
-            active={pathname.startsWith("/communities")}
+            active={pathname.startsWith("/communities") || pathname.startsWith("/c/")}
             onClick={() => { setCreateSheetOpen(false); }}
           />
 
