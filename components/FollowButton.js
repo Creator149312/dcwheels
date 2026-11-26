@@ -14,6 +14,8 @@ export default function FollowButton({
   labelFollow = "Follow",
   labelFollowing = "Following",
   showCount = true,
+  fetchInitialStatus = true,
+  statusLoading = false,
   className = "",
 }) {
   const { data: session } = useSession();
@@ -22,6 +24,12 @@ export default function FollowButton({
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    if (!fetchInitialStatus) {
+      setIsFollowing(initialFollow);
+      setCount(initialCount);
+      return;
+    }
+
     let cancelled = false;
 
     const params = new URLSearchParams({
@@ -41,7 +49,14 @@ export default function FollowButton({
     return () => {
       cancelled = true;
     };
-  }, [entityType, entityId, session?.user?.email]);
+  }, [
+    entityType,
+    entityId,
+    fetchInitialStatus,
+    initialCount,
+    initialFollow,
+    session?.user?.email,
+  ]);
 
   const requireLogin = () => {
     if (!session) {
@@ -92,7 +107,7 @@ export default function FollowButton({
   return (
     <button
       onClick={toggleFollow}
-      disabled={loading}
+      disabled={loading || statusLoading}
       aria-pressed={isFollowing}
       aria-label={`${isFollowing ? labelFollowing : labelFollow} (${count})`}
       className={`

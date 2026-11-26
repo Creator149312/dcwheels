@@ -47,6 +47,8 @@ Disallow: /*?*
 Disallow: /*sex*
 Disallow: /tags
 Disallow: /u/*
+Disallow: /communities/*
+Disallow: /c/*
 
 Allow: /sitemap.xml
 Allow: /character/sitemap.xml

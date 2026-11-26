@@ -46,7 +46,7 @@ Phase 2 provides draft, active, archived, and merged states; admin-only create, 
 
 `CommunitySubject` stores indexed many-to-many links between existing communities and existing `TopicPage` records. The admin manager searches and links only existing subjects, validates category compatibility, and supports unlinking. It never creates or rewrites subject records. Merging communities consolidates their subject links without duplicating subjects; duplicate links are collapsed.
 
-Active communities have public `/communities/{slug}` pages listing their linked subjects. Existing subject routes show links to their active communities. Draft and archived communities are not publicly visible, and merged community paths redirect to the active destination. Existing category routes, subject URLs, and subject metadata remain unchanged. No associations are pre-seeded; admins create them through the manager.
+The community directory is `/c`, and active communities have public `/c/{slug}` pages listing their linked subjects. `/communities` redirects to `/c`, while legacy `/communities/{slug}` paths redirect to `/c/{slug}`. Existing subject routes show links to their active communities. Draft and archived communities are not publicly visible, and merged community paths redirect to the active destination. Existing category routes, subject URLs, and subject metadata remain unchanged. No associations are pre-seeded; admins create them through the manager.
 
 ## Phase 4: Activity Associations and Feeds
 

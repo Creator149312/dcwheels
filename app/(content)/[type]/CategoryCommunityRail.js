@@ -11,7 +11,7 @@ export default function CategoryCommunityRail({ communities = [] }) {
         <h2 id="category-communities-title" className="text-sm font-semibold text-foreground">
           Communities to follow
         </h2>
-        <Link href="/communities" className="text-xs font-medium text-primary hover:underline">
+        <Link href="/c" className="text-xs font-medium text-primary hover:underline">
           View all
         </Link>
       </div>
