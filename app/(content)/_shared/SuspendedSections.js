@@ -363,7 +363,7 @@ export async function SuspendedFeedStream({
   const initialFeed = feedData ? feedData.slice(0, 8) : [];
   const nextItem = feedData && feedData.length > 8 ? feedData[8] : null;
   const stagePrefix = nextItem?._feedStage === "community" ? "comm|" : "";
-  const initialCursor = nextItem ? `${stagePrefix}${nextItem.hotScore ?? nextItem.createdAt}|${nextItem._id || nextItem.id}` : null;
+  const initialCursor = feedData?.nextCursor || (nextItem ? `${stagePrefix}${nextItem.hotScore ?? nextItem.createdAt}|${nextItem._id || nextItem.id}` : null);
 
   return (
     <TopicFeedShell

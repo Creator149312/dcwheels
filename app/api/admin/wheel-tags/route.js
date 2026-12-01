@@ -9,12 +9,11 @@
  *   Generates AI tags for a single wheel (preview only — no DB write).
  *   Returns { id, tags }
  *
- * PATCH /api/admin/wheel-tags  { id, tags }
- *   Full-replaces the tags array on the wheel (cleans to kebab-case).
- *   Uses $set so old malformed tags are overwritten.
+ * PATCH /api/admin/wheel-tags
+ *   Returns 410 while legacy tag writes are disabled.
  *
  * POST /api/admin/wheel-tags/batch
- *   Streaming batch endpoint — see batch/route.js
+ *   Returns 410 while legacy tag writes are disabled.
  *
  * Future: link wheel tags to their parent TopicPage tags via relatedTopics array entries.
  */
@@ -167,21 +166,13 @@ export async function POST(req) {
   }
 }
 
-// ── PATCH: full-replace tags on a wheel ─────────────────────────────────────
-export async function PATCH(req) {
+// ── PATCH: legacy tag writes are disabled during taxonomy migration ─────────
+export async function PATCH() {
   if (!(await requireAdmin()))
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  await connectMongoDB();
-  const { id, tags } = await req.json();
-  if (!id || !Array.isArray(tags))
-    return NextResponse.json({ error: "Missing id or tags" }, { status: 400 });
-
-  // Clean all tags to kebab-case and deduplicate
-  const cleaned = [...new Set(tags.map(cleanTag).filter((t) => t.length > 0))];
-
-  // $set replaces entirely — this fixes any old malformed tags
-  await Wheel.updateOne({ _id: id }, { $set: { tags: cleaned } });
-  const updated = await Wheel.findById(id).select("tags").lean();
-  return NextResponse.json({ id, tags: updated.tags });
+  return NextResponse.json(
+    { error: "Wheel tag updates are disabled during the taxonomy migration." },
+    { status: 410 }
+  );
 }

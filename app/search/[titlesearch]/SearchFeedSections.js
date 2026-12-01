@@ -12,10 +12,9 @@ import {
 } from "./fetchSearchFeed";
 
 function buildTabHref(titlesearch, type) {
-  const qs = new URLSearchParams();
-  if (type && type !== "top") qs.set("type", type);
-  const str = qs.toString();
-  return `/search/${titlesearch}${str ? `?${str}` : ""}`;
+  const params = new URLSearchParams({ q: titlesearch });
+  if (type && type !== "top") params.set("type", type);
+  return `/search?${params.toString()}`;
 }
 
 export async function TopSearchSection({ searchtitle, titlesearch }) {

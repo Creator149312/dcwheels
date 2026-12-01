@@ -10,20 +10,8 @@ const FEED_PAGE_SIZE = 8;
 
 export default async function Home() {
   await connectMongoDB();
-  const allItems = await getFeedItemsSafe({ limit: FEED_PAGE_SIZE + 1 });
-  const items = allItems.slice(0, FEED_PAGE_SIZE);
-  const nextItem =
-    allItems.slice(FEED_PAGE_SIZE).find((i) => {
-      const dt = i._docType || i.docType;
-      return dt !== "list" && dt !== "topic";
-    }) || null;
-  const hasInjectedSlot = items.some((i) => {
-    const dt = i.docType || i._docType;
-    return dt === "list" || dt === "topic";
-  });
-  const initialNextCursor = nextItem
-    ? `${nextItem.hotScore ?? nextItem.createdAt}|${nextItem._id || nextItem.id}|${hasInjectedSlot ? 1 : 0}`
-    : null;
+  const items = await getFeedItemsSafe({ limit: FEED_PAGE_SIZE });
+  const initialNextCursor = items.nextCursor || null;
 
   return (
     <HomePageContent 

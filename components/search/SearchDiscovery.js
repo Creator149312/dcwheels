@@ -72,7 +72,7 @@ export default function SearchDiscovery() {
                   className="group flex items-center bg-muted/50 hover:bg-muted border border-border/50 rounded-full pl-4 pr-2 py-1.5 transition-colors cursor-pointer" 
                   onClick={() => {
                     const cleaned = s.trim().replace(/\?/g, '_').toLowerCase();
-                    router.push(`/search/${encodeURIComponent(cleaned)}`);
+                    router.push(`/search?q=${encodeURIComponent(cleaned)}`);
                   }}
                 >
                   <span className="text-sm font-medium">{s}</span>
@@ -91,7 +91,7 @@ export default function SearchDiscovery() {
           </h2>
           <div className="flex flex-wrap gap-2">
             {TRENDING.map((s) => (
-              <Link key={s} href={`/search/${encodeURIComponent(s)}`} className="text-sm font-semibold px-4 py-2 bg-background border border-border rounded-xl hover:border-primary hover:text-primary transition-all">
+              <Link key={s} href={`/search?q=${encodeURIComponent(s)}`} className="text-sm font-semibold px-4 py-2 bg-background border border-border rounded-xl hover:border-primary hover:text-primary transition-all">
                 {s}
               </Link>
             ))}
@@ -106,7 +106,7 @@ export default function SearchDiscovery() {
           {CATEGORIES.slice(1).map((cat) => (
             <Link 
               key={cat.id} 
-              href={`/search/trending?type=${cat.id}`}
+              href={`/search?q=trending&type=${cat.id}`}
               className={`flex flex-col items-center justify-center p-6 rounded-3xl border border-border bg-card hover:shadow-xl hover:-translate-y-1 transition-all group overflow-hidden relative`}
             >
               <div className={`p-3 rounded-2xl ${cat.bgColor} ${cat.color} mb-3 group-hover:scale-110 transition-transform`}>

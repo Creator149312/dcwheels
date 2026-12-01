@@ -6,7 +6,6 @@ const UnifiedListCreationModal = ({ isOpen, closeModal, addNewList }) => {
     name: "",
     description: "",
     isRanked: false,
-    tags: "",
   });
 
   const [errors, setErrors] = useState({});
@@ -37,19 +36,10 @@ const UnifiedListCreationModal = ({ isOpen, closeModal, addNewList }) => {
 
     if (!validateForm()) return;
 
-    // ✅ Clean up tags: comma separated string -> array
-    const tagArray = formData.tags
-      ? formData.tags
-          .split(",")
-          .map((t) => t.trim().toLowerCase())
-          .filter((t) => t.length > 0)
-      : [];
-
     const listData = {
       name: formData.name,
       description: formData.description,
       format: formData.isRanked ? "ranked" : "standard",
-      tags: tagArray,
     };
 
     addNewList(listData);
@@ -113,24 +103,6 @@ const UnifiedListCreationModal = ({ isOpen, closeModal, addNewList }) => {
             <label htmlFor="modalIsRanked" className="text-sm font-medium text-foreground cursor-pointer">
               Numbered / Ranked list <span className="text-xs text-muted-foreground">(#1, #2, #3...)</span>
             </label>
-          </div>
-
-          {/* Tags */}
-          <div className="mb-6">
-            <label className="block text-sm font-medium text-muted-foreground mb-1.5">
-              Tags (comma separated)
-            </label>
-            <input
-              type="text"
-              name="tags"
-              value={formData.tags}
-              onChange={handleChange}
-              placeholder="e.g. anime, movies, horror"
-              className="w-full p-2.5 border border-border rounded-lg bg-muted text-foreground focus:ring-2 focus:ring-blue-500/20 outline-none transition-all"
-            />
-            <p className="text-xs text-muted-foreground mt-1.5 opacity-80">
-              Tags help others discover your public lists.
-            </p>
           </div>
 
           {/* Buttons */}

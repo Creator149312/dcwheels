@@ -107,7 +107,7 @@ export default function SearchBar() {
       setSuggestions([]);
       setMobileSearchOpen(false);
       setIsFocused(false);
-      router.push(`/search/${encodeURIComponent(cleaned)}`);
+      router.push(`/search?q=${encodeURIComponent(cleaned)}`);
     }
   };
 

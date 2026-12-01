@@ -16,12 +16,6 @@ import { Users, ArrowRight } from "lucide-react";
 const getCachedTagSlug = cache((tagId) => resolveTagSlug(tagId));
 import Link from "next/link";
 
-// Tags with fewer wheels than this threshold are served with noindex so
-// Google skips thin pages, but the page still renders — users clicking
-// tag links from wheel pages always land on a real page, never a 404.
-// Only isPublic:false (admin-controlled) triggers a hard 404.
-const NOINDEX_BELOW = 3;
-
 // Tag pages rarely change — cache aggressively.
 export const revalidate = 86400; // 1 day
 
@@ -87,22 +81,13 @@ export async function generateMetadata({ params }) {
   const description = tagDoc?.description ||
     `Explore Decision wheels and community dilemmas about "${display}" on Spinpapa.`;
 
-  // SEO guard: skip indexing thin or unregistered tags. Rely on the Tag
-  // document's denormalized counts; don't run expensive countDocuments
-  // queries for unregistered tags — just treat them as thin.
-  const totalCount = tagDoc
-    ? (tagDoc.wheelCount || 0) + (tagDoc.askCount || 0) + (tagDoc.listCount || 0)
-    : 0;
-  const isThin = totalCount < NOINDEX_BELOW;
-
   return {
     title: `${display} Space – Decision Wheels & Dilemmas`,
     description,
     alternates: tagDoc && tagDoc.slug !== tagId.toLowerCase()
       ? { canonical: `/tags/${tagDoc.slug}` }
       : undefined,
-    // Thin tags: tell Google to skip but don't break user-facing links.
-    robots: isThin ? { index: false, follow: true } : undefined,
+    robots: { index: false, follow: true },
   };
 }
 

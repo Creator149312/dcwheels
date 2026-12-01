@@ -198,7 +198,6 @@ function EditModal({ list, onClose, onSave }) {
   const [form, setForm] = useState({
     name: list.name || "",
     description: list.description || "",
-    tags: (list.tags || []).join(", "),
   });
 
   function submit(e) {
@@ -206,10 +205,6 @@ function EditModal({ list, onClose, onSave }) {
     onSave({
       name: form.name.trim(),
       description: form.description.trim(),
-      tags: form.tags
-        .split(",")
-        .map((t) => t.trim().toLowerCase())
-        .filter(Boolean),
     });
   }
 
@@ -233,15 +228,6 @@ function EditModal({ list, onClose, onSave }) {
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               rows={4}
-              className="w-full border rounded-md px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Tags (comma separated)</label>
-            <input
-              type="text"
-              value={form.tags}
-              onChange={(e) => setForm({ ...form, tags: e.target.value })}
               className="w-full border rounded-md px-3 py-2 text-sm"
             />
           </div>

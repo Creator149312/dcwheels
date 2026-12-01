@@ -15,8 +15,13 @@ const TOPIC_SUBFILTERS = [
   { key: "character", label: "Characters" },
 ];
 
-export default function SearchTabs({ rawTitle, activeType = "top", counts = {} }) {
+export default function SearchTabs({ q, activeType = "top", counts = {} }) {
   const isTopicsFamily = ["topics", "anime", "movie", "game", "character"].includes(activeType);
+  const getSearchHref = (type) => {
+    const params = new URLSearchParams({ q });
+    if (type !== "top") params.set("type", type);
+    return `/search?${params.toString()}`;
+  };
 
   return (
     <div className="mb-4 md:mb-6">
@@ -27,10 +32,7 @@ export default function SearchTabs({ rawTitle, activeType = "top", counts = {} }
         {TABS.map((tab) => {
           const isActive =
             tab.key === "topics" ? isTopicsFamily : activeType === tab.key;
-          const href =
-            tab.key === "top"
-              ? `/search/${rawTitle}`
-              : `/search/${rawTitle}?type=${tab.key}`;
+          const href = getSearchHref(tab.key);
           const count = counts[tab.key];
 
           return (
@@ -77,7 +79,7 @@ export default function SearchTabs({ rawTitle, activeType = "top", counts = {} }
             return (
               <Link
                 key={sub.key}
-                href={`/search/${rawTitle}?type=${sub.key}`}
+                href={getSearchHref(sub.key)}
                 prefetch={true}
                 scroll={false}
                 className={`px-3 py-1 rounded-full text-xs font-bold transition-colors whitespace-nowrap border ${

@@ -135,100 +135,13 @@ async function canvasToBlob(canvas) {
   });
 }
 
-// ── Tag cleaner (mirrors server-side) ────────────────────────────────────────
-const cleanTag = (t) =>
-  String(t)
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9\s-]/g, "")
-    .replace(/[\s-]+/g, "-")
-    .replace(/(^-|-$)/g, "");
-
-// ── Tag chip with optional remove button ─────────────────────────────────────
-function TagChip({ tag, onRemove }) {
-  // Highlight tags that look malformed (no hyphen, long, likely concatenated)
-  const looksOld = tag.length > 12 && !tag.includes("-");
-  return (
-    <span
-      className={`inline-flex items-center gap-1 text-xs rounded-full px-2.5 py-0.5 ${
-        looksOld
-          ? "bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300"
-          : "bg-muted text-muted-foreground"
-      }`}
-    >
-      {tag}
-      {onRemove && (
-        <button
-          onClick={onRemove}
-          className="text-muted-foreground hover:text-red-500 transition-colors leading-none"
-          aria-label={`Remove ${tag}`}
-        >
-          ×
-        </button>
-      )}
-    </span>
-  );
-}
-
 // ── Individual wheel row ──────────────────────────────────────────────────────
-function WheelRow({ doc, onSaved, onGeneratePreview }) {
-  const [localTags, setLocalTags] = useState(doc.tags || []);
+function WheelRow({ doc, onGeneratePreview }) {
+  const localTags = Array.isArray(doc.tags) ? doc.tags : [];
   const [localPreview, setLocalPreview] = useState(doc.wheelPreview || null);
-  const [pendingTags, setPendingTags] = useState(null); // AI-generated, not yet saved
-  const [status, setStatus] = useState("idle"); // idle | generating | saving | saved | error
   const [previewStatus, setPreviewStatus] = useState("idle"); // idle | generating | done | error
   const [errorMsg, setErrorMsg] = useState("");
-  const [newTag, setNewTag] = useState("");
-  const [expanded, setExpanded] = useState(false);
-
-  const activeTags = pendingTags ?? localTags;
   const isSparse = localTags.length < 4;
-
-  const generate = async () => {
-    setStatus("generating");
-    setErrorMsg("");
-    try {
-      const res = await fetch("/api/admin/wheel-tags", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: doc._id }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Generation failed");
-      setPendingTags(data.tags);
-      setStatus("idle");
-    } catch (err) {
-      setErrorMsg(err.message);
-      setStatus("error");
-    }
-  };
-
-  const save = async (tagsToSave) => {
-    setStatus("saving");
-    setErrorMsg("");
-    try {
-      const res = await fetch("/api/admin/wheel-tags", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: doc._id, tags: tagsToSave }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Save failed");
-      setLocalTags(data.tags);
-      setPendingTags(null);
-      setStatus("saved");
-      onSaved(doc._id, data.tags);
-      setTimeout(() => setStatus("idle"), 2000);
-    } catch (err) {
-      setErrorMsg(err.message);
-      setStatus("error");
-    }
-  };
-
-  const discard = () => {
-    setPendingTags(null);
-    setStatus("idle");
-  };
 
   const generatePreview = async () => {
     setPreviewStatus("generating");
@@ -240,20 +153,6 @@ function WheelRow({ doc, onSaved, onGeneratePreview }) {
       setPreviewStatus("error");
       setErrorMsg(err.message);
     }
-  };
-
-  const removeTag = (tag) => {
-    const next = activeTags.filter((t) => t !== tag);
-    if (pendingTags !== null) setPendingTags(next);
-    else setLocalTags(next);
-  };
-
-  const addTag = () => {
-    const cleaned = cleanTag(newTag);
-    if (!cleaned || activeTags.includes(cleaned)) { setNewTag(""); return; }
-    if (pendingTags !== null) setPendingTags([...pendingTags, cleaned]);
-    else setLocalTags([...localTags, cleaned]);
-    setNewTag("");
   };
 
   // Detect malformed tags (no hyphens, long concatenated words)
@@ -334,11 +233,6 @@ function WheelRow({ doc, onSaved, onGeneratePreview }) {
                 Old format
               </span>
             )}
-            {pendingTags !== null && (
-              <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
-                Unsaved
-              </span>
-            )}
             {doc.relatedTopics?.length > 0 && (
               <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300">
                 {[...new Set(doc.relatedTopics.map((t) => t.type))].join(", ")}
@@ -350,147 +244,27 @@ function WheelRow({ doc, onSaved, onGeneratePreview }) {
           </p>
         </div>
 
-        {/* Action buttons */}
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <button
-            onClick={generate}
-            disabled={status === "generating" || status === "saving"}
-            className="text-xs px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-medium transition-colors"
-          >
-            {status === "generating" ? "Generating…" : "✦ Generate"}
-          </button>
-          <button
-            onClick={() => setExpanded((v) => !v)}
-            className="text-xs px-2.5 py-1.5 rounded-lg border border-border hover:bg-muted text-muted-foreground transition-colors"
-          >
-            {expanded ? "▲" : "▼"}
-          </button>
-        </div>
       </div>
 
       {/* Tags preview (always visible, compact) */}
       <div className="mt-3 flex flex-wrap gap-1.5">
-        {activeTags.length > 0 ? (
-          activeTags.map((tag) => (
-            <TagChip
+        {localTags.length > 0 ? (
+          localTags.map((tag) => (
+            <span
               key={tag}
-              tag={tag}
-              onRemove={expanded ? () => removeTag(tag) : undefined}
-            />
+              className="inline-flex items-center text-xs rounded-full px-2.5 py-0.5 bg-muted text-muted-foreground"
+            >
+              {tag}
+            </span>
           ))
         ) : (
           <span className="text-xs text-muted-foreground italic">No tags yet</span>
         )}
       </div>
 
-      {/* Expanded editor */}
-      {expanded && (
-        <div className="mt-3 pt-3 border-t border-border space-y-3">
-          {/* Add tag input */}
-          <div className="flex gap-2">
-            <input
-              value={newTag}
-              onChange={(e) => setNewTag(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && addTag()}
-              placeholder="Add a tag… (auto-converted to kebab-case)"
-              className="flex-1 text-xs px-3 py-1.5 rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-            />
-            <button
-              onClick={addTag}
-              className="text-xs px-3 py-1.5 rounded-lg bg-muted hover:bg-accent text-foreground font-medium transition-colors"
-            >
-              Add
-            </button>
-          </div>
-
-          {/* Save / Discard */}
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => save(activeTags)}
-              disabled={status === "saving"}
-              className="text-xs px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold transition-colors"
-            >
-              {status === "saving" ? "Saving…" : "Save Tags"}
-            </button>
-            {pendingTags !== null && (
-              <button
-                onClick={discard}
-                className="text-xs px-3 py-1.5 rounded-lg border border-border hover:bg-muted text-muted-foreground transition-colors"
-              >
-                Discard
-              </button>
-            )}
-            {status === "saved" && (
-              <span className="text-xs text-emerald-600 font-medium">✓ Saved</span>
-            )}
-            {status === "error" && (
-              <span className="text-xs text-red-500">{errorMsg}</span>
-            )}
-          </div>
-        </div>
-      )}
-
-      {!expanded && status === "error" && (
+      {previewStatus === "error" && (
         <p className="mt-2 text-xs text-red-500">{errorMsg}</p>
       )}
-    </div>
-  );
-}
-
-// ── Batch progress bar ────────────────────────────────────────────────────────
-function BatchProgress({ log, isRunning, done, total, remaining, onStop, onNextBatch }) {
-  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-  return (
-    <div className="border border-indigo-200 dark:border-indigo-800 rounded-xl p-4 bg-indigo-50/50 dark:bg-indigo-900/20 space-y-3">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <p className="text-sm font-semibold text-indigo-700 dark:text-indigo-300">
-          {isRunning
-            ? `Running… ${done} / ${total}`
-            : `Completed — ${done} / ${total} tagged`}
-          {!isRunning && remaining != null && remaining > 0 && (
-            <span className="ml-2 text-orange-500 font-medium">· {remaining} still need tags</span>
-          )}
-          {!isRunning && remaining === 0 && (
-            <span className="ml-2 text-emerald-500 font-medium">· All wheels tagged ✓</span>
-          )}
-        </p>
-        <div className="flex items-center gap-2">
-          {isRunning && (
-            <button
-              onClick={onStop}
-              className="text-xs px-3 py-1 rounded-lg border border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-800/50 transition-colors"
-            >
-              Stop
-            </button>
-          )}
-          {!isRunning && onNextBatch && (
-            <button
-              onClick={onNextBatch}
-              className="text-xs px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition-colors"
-            >
-              ✦ Run Next Batch →
-            </button>
-          )}
-        </div>
-      </div>
-      <div className="w-full h-2 bg-indigo-100 dark:bg-indigo-900/40 rounded-full overflow-hidden">
-        <div
-          className="h-full bg-indigo-500 transition-[width] duration-300 rounded-full"
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-      <div className="h-32 overflow-y-auto space-y-0.5 font-mono text-[11px]">
-        {log.map((entry, i) => (
-          <div
-            key={i}
-            className={entry.type === "error" ? "text-red-500" : "text-muted-foreground"}
-          >
-            {entry.type === "error"
-              ? `✗ ${entry.title}: ${entry.error}`
-              : `✓ ${entry.title} → ${entry.tags?.join(", ")}`}
-          </div>
-        ))}
-      </div>
     </div>
   );
 }
@@ -507,16 +281,6 @@ export default function WheelTagManagerPage() {
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [loading, setLoading] = useState(false);
-
-  const [batchRunning, setBatchRunning] = useState(false);
-  const [batchDone, setBatchDone] = useState(0);
-  const [batchTotal, setBatchTotal] = useState(0);
-  const [batchLog, setBatchLog] = useState([]);
-  const [showBatch, setShowBatch] = useState(false);
-  const [batchSize, setBatchSize] = useState(25);
-  const [batchOffset, setBatchOffset] = useState(0);
-  const [batchRemaining, setBatchRemaining] = useState(null);
-  const abortRef = useRef(null);
 
   // Preview generation
   const hiddenCanvasRef = useRef(null);
@@ -548,12 +312,6 @@ export default function WheelTagManagerPage() {
   useEffect(() => {
     if (isAdmin) fetchDocs();
   }, [fetchDocs, isAdmin]);
-
-  const handleSaved = useCallback((id, tags) => {
-    setDocs((prev) =>
-      prev.map((d) => (String(d._id) === String(id) ? { ...d, tags } : d))
-    );
-  }, []);
 
   // ── Preview generation ───────────────────────────────────────────────────────
   // Returns the uploaded preview URL, throws on failure.
@@ -610,77 +368,6 @@ export default function WheelTagManagerPage() {
     return runPreviewBatch(docs);
   }, [docs, runPreviewBatch]);
 
-  // ── Batch runner ─────────────────────────────────────────────────────────────
-  const runBatch = async (offset = 0) => {
-    setBatchRunning(true);
-    setBatchDone(0);
-    setBatchLog([]);
-    setShowBatch(true);
-    setBatchOffset(offset);
-
-    const abort = new AbortController();
-    abortRef.current = abort;
-
-    try {
-      const res = await fetch("/api/admin/wheel-tags/batch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: [], limit: batchSize, offset }),
-        signal: abort.signal,
-      });
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop();
-
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          try {
-            const event = JSON.parse(line);
-            if (event.type === "progress" || event.type === "error") {
-              setBatchDone(event.done);
-              setBatchTotal(event.total);
-              setBatchLog((prev) => [...prev, event]);
-              if (event.type === "progress") {
-                setDocs((prev) =>
-                  prev.map((d) =>
-                    String(d._id) === event.id ? { ...d, tags: event.tags } : d
-                  )
-                );
-              }
-            } else if (event.type === "complete") {
-              setBatchDone(event.total);
-              setBatchTotal(event.total);
-              setBatchRemaining(event.totalRemaining ?? null);
-            }
-          } catch {
-            // ignore malformed lines
-          }
-        }
-      }
-    } catch (err) {
-      if (err.name !== "AbortError") {
-        setBatchLog((prev) => [...prev, { type: "error", title: "Batch", error: err.message }]);
-      }
-    } finally {
-      setBatchRunning(false);
-      abortRef.current = null;
-      fetchDocs();
-    }
-  };
-
-  const stopBatch = () => {
-    abortRef.current?.abort();
-    setBatchRunning(false);
-  };
-
   const handleSearch = (e) => {
     e.preventDefault();
     setSearch(searchInput);
@@ -718,10 +405,7 @@ export default function WheelTagManagerPage() {
           <div>
             <h1 className="text-2xl font-bold">Wheel Tag Manager</h1>
             <p className="text-sm text-muted-foreground mt-1">
-              {total} system wheels · AI-powered tag generation
-            </p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Tags are replaced (not merged) — fixes old concatenated tag format
+              {total} system wheels · tags are read-only during the taxonomy migration
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
@@ -747,7 +431,7 @@ export default function WheelTagManagerPage() {
             {docs.some((d) => !d.wheelPreview) && (
               <button
                 onClick={generateAllPreviews}
-                disabled={previewBatchRunning || batchRunning}
+                disabled={previewBatchRunning}
                 title={`Generate up to ${previewBatchSize} missing previews`}
                 className="px-3 py-2 rounded-xl border border-border hover:bg-muted disabled:opacity-50 text-sm font-medium transition-colors"
               >
@@ -757,52 +441,14 @@ export default function WheelTagManagerPage() {
             {/* Re-generate ALL on current page — use this to migrate old 320px images */}
             <button
               onClick={regenAllPreviews}
-              disabled={previewBatchRunning || batchRunning}
+              disabled={previewBatchRunning}
               title={`Re-generate 640×640 base + 300×300 thumb for up to ${previewBatchSize} wheels (migration)`}
               className="px-3 py-2 rounded-xl border border-orange-300 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 disabled:opacity-50 text-sm font-medium text-orange-700 dark:text-orange-300 transition-colors"
             >
               {previewBatchRunning ? `Regenerating… ${previewBatchDone}/${previewBatchTotal}` : `↻ Regen (${previewBatchSize})`}
             </button>
-            {/* Batch size selector */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-muted-foreground text-xs font-medium">Batch:</span>
-              {[25, 50, 100].map((n) => (
-                <button
-                  key={n}
-                  onClick={() => setBatchSize(n)}
-                  disabled={batchRunning}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                    batchSize === n
-                      ? "bg-indigo-600 border-indigo-600 text-white"
-                      : "border-border text-muted-foreground hover:bg-muted"
-                  }`}
-                >
-                  {n}
-                </button>
-              ))}
-            </div>
-            <button
-              onClick={() => runBatch(0)}
-              disabled={batchRunning}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors shadow-sm"
-            >
-              {batchRunning ? "Running…" : `✦ Run ${batchSize} (< 4 tags)`}
-            </button>
           </div>
         </div>
-
-        {/* ── Batch progress ───────────────────────────────────────────────── */}
-        {showBatch && (
-          <BatchProgress
-            log={batchLog}
-            isRunning={batchRunning}
-            done={batchDone}
-            total={batchTotal}
-            remaining={batchRemaining}
-            onStop={stopBatch}
-            onNextBatch={batchRemaining > 0 ? () => runBatch(batchOffset + batchSize) : null}
-          />
-        )}
 
         {/* ── Image generation progress ────────────────────────────────────── */}
         {(previewBatchRunning || previewBatchLog.length > 0) && (
@@ -915,7 +561,7 @@ export default function WheelTagManagerPage() {
         ) : (
           <div className="space-y-3">
             {docs.map((doc) => (
-              <WheelRow key={doc._id} doc={doc} onSaved={handleSaved} onGeneratePreview={generatePreview} />
+              <WheelRow key={doc._id} doc={doc} onGeneratePreview={generatePreview} />
             ))}
           </div>
         )}

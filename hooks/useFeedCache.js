@@ -123,15 +123,21 @@ export function useFeedCache({
         const nextCursor = data.nextCursor || null;
         const more = Boolean(data.hasMore && nextCursor && newItems.length > 0);
 
+        const getItemKey = (item) => `${item._docType || item.docType || "item"}:${item._id || item.id}`;
+
         // Store in cache
         if (!cursor) {
           // First load: replace cache
           feedCache.set(type, externalId, tag, newItems, nextCursor, userId, docType, q, communityId, cacheScope);
           setItems(newItems);
         } else {
-          // Pagination: append to cache
-          feedCache.append(type, externalId, tag, newItems, nextCursor, userId, docType, q, communityId, cacheScope);
-          setItems((prev) => [...prev, ...newItems]);
+          // Pagination: append to cache with namespaced deduplication
+          setItems((prev) => {
+            const seen = new Set(prev.map(getItemKey));
+            const unique = newItems.filter((item) => !seen.has(getItemKey(item)));
+            feedCache.append(type, externalId, tag, unique, nextCursor, userId, docType, q, communityId, cacheScope);
+            return [...prev, ...unique];
+          });
         }
 
         cursorRef.current = nextCursor;
