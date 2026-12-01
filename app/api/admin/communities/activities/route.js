@@ -181,7 +181,10 @@ export async function PATCH(request) {
       filter._id = activityId;
       activity = await model.findOneAndUpdate(
         filter,
-        { $set: { communityId: community._id }, $pull: { excludedFromCommunityIds: community._id } },
+        {
+          $set: { communityId: community._id, topicPageId: null },
+          $pull: { excludedFromCommunityIds: community._id },
+        },
         { new: true }
       ).select("_id title content name description slug createdAt isPublic isDeleted excludedFromCommunityIds").lean();
       if (!activity) {

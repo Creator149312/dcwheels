@@ -9,7 +9,7 @@ import { sessionUserId } from "@utils/SessionData";
 import { cleanupBlobAssets } from "@lib/blob-cleanup";
 import { syncListIndexedState } from "@lib/listIndexGate";
 import { validateContentSafety } from "@lib/contentSafety";
-import { resolveActivityCommunityId } from "@lib/activityCommunity";
+import { resolveActivityTaxonomy } from "@lib/activityTaxonomy";
 
 // GET is public/private depending on list.isPublic. The data itself is
 // tag-busted on mutations via revalidateTag, so we don't force dynamic on GET.
@@ -26,7 +26,8 @@ export async function GET(req, { params }) {
     // - Owner always allowed
     // - Non-owners allowed only if list.isPublic === true
     const list = await UnifiedList.findOne({ _id: id, isDeleted: { $ne: true } })
-      .select("_id userId name description tags communityId relatedTopics createdAt updatedAt isPublic isSystem items format tierConfig slug")
+      .select("_id userId name description tags topicPageId communityId relatedTopics createdAt updatedAt isPublic isSystem items format tierConfig slug")
+      .populate("topicPageId", "type title slug cover relatedId")
       .lean();
 
     if (!list) {
@@ -51,6 +52,9 @@ export async function GET(req, { params }) {
     }
 
     // ✅ 3. Format response
+    const topicPage = list.topicPageId && typeof list.topicPageId === "object"
+      ? list.topicPageId
+      : null;
     const formatted = {
       id: list._id,
       name: list.name,
@@ -59,6 +63,21 @@ export async function GET(req, { params }) {
       description: list.description,
       tags: list.tags || [],
       communityId: list.communityId ? String(list.communityId) : null,
+      topicPageId: topicPage?._id
+        ? String(topicPage._id)
+        : list.topicPageId
+          ? String(list.topicPageId)
+          : null,
+      topicPage: topicPage
+        ? {
+            _id: String(topicPage._id),
+            type: topicPage.type,
+            title: topicPage.title,
+            slug: topicPage.slug,
+            cover: topicPage.cover || null,
+            relatedId: topicPage.relatedId,
+          }
+        : null,
       relatedTopics: list.relatedTopics || [],
       createdAt: list.createdAt,
       updatedAt: list.updatedAt,
@@ -119,9 +138,9 @@ export async function PUT(req, { params }) {
 
     // ✅ 2. Parse body
     const body = await req.json();
-    const { name, description, tags, format, tierConfig, communityId, relatedTopics, items, expectedUpdatedAt } = body;
+    const { name, description, format, tierConfig, topicPageId, communityId, relatedTopics, items, expectedUpdatedAt } = body;
 
-    if (!name && !description && !tags && !format && !tierConfig && communityId === undefined && relatedTopics === undefined && items === undefined) {
+    if (!name && !description && !format && !tierConfig && topicPageId === undefined && communityId === undefined && relatedTopics === undefined && items === undefined) {
       return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
     }
 
@@ -142,7 +161,6 @@ export async function PUT(req, { params }) {
     const safetyCheck = validateContentSafety([
       name,
       description,
-      ...(Array.isArray(tags) ? tags : []),
     ]);
     if (!safetyCheck.isSafe) {
       return NextResponse.json({ error: safetyCheck.error }, { status: 400 });
@@ -168,17 +186,22 @@ export async function PUT(req, { params }) {
     if (list.isSystem && communityId !== undefined) {
       return NextResponse.json({ error: "System lists cannot be assigned to a community." }, { status: 403 });
     }
+    if (list.isSystem && topicPageId !== undefined) {
+      return NextResponse.json({ error: "System lists cannot be assigned to a Topic Page." }, { status: 403 });
+    }
     if (list.isSystem && relatedTopics !== undefined) {
       return NextResponse.json({ error: "System lists cannot be assigned to subjects." }, { status: 403 });
     }
 
-    const communityResult = await resolveActivityCommunityId(communityId, { currentId: list.communityId });
-    if (communityResult.error) {
-      return NextResponse.json({ error: communityResult.error }, { status: 400 });
+    const taxonomy = await resolveActivityTaxonomy({
+      topicPageId: topicPageId === undefined ? list.topicPageId : topicPageId,
+      communityId: communityId === undefined ? list.communityId : communityId,
+    });
+    if (taxonomy.error) {
+      return NextResponse.json({ error: taxonomy.error }, { status: 400 });
     }
-    if (communityResult.communityId !== undefined) {
-      list.communityId = communityResult.communityId;
-    }
+    list.topicPageId = taxonomy.topicPageId;
+    list.communityId = taxonomy.communityId;
 
     // ✅ 4. Protect system lists — name and description cannot be changed by user
     if (list.isSystem) {
@@ -235,9 +258,6 @@ export async function PUT(req, { params }) {
       list.description = description;
     }
 
-    if (tags !== undefined && Array.isArray(tags)) {
-      list.tags = tags;
-    }
     if (relatedTopics !== undefined) {
       if (!Array.isArray(relatedTopics)) {
         return NextResponse.json({ error: "Related subjects must be an array." }, { status: 400 });
@@ -360,6 +380,7 @@ export async function PUT(req, { params }) {
           description: list.description,
           tags: list.tags,
           communityId: list.communityId ? String(list.communityId) : null,
+          topicPageId: list.topicPageId ? String(list.topicPageId) : null,
           relatedTopics: list.relatedTopics || [],
           isPublic: list.isPublic ?? false,
           isSystem: list.isSystem ?? false,

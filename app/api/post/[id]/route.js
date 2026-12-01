@@ -9,7 +9,7 @@ import { sessionUser } from "@utils/SessionData";
 import { cleanupBlobAssets } from "@lib/blob-cleanup";
 import { validateContentSafety } from "@lib/contentSafety";
 import { updateTagCounts } from "@lib/tagUpdateHelper";
-import { resolveActivityCommunityId } from "@lib/activityCommunity";
+import { resolveActivityTaxonomy } from "@lib/activityTaxonomy";
 import {
   validatePollOptions,
   normalizePostEntities,
@@ -17,7 +17,7 @@ import {
 } from "@lib/postValidation";
 
 const POST_API_PROJECTION =
-  "userId content hasTruncation authorName authorHandle authorImage title image imageVariants images ogMeta quotedPost quotedContent contentRef entities communityId hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount quoteCount shareCount tags sourceUrl expiresAt";
+  "userId content hasTruncation authorName authorHandle authorImage title image imageVariants images ogMeta quotedPost quotedContent contentRef entities topicPageId communityId hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount quoteCount shareCount tags sourceUrl expiresAt";
 
 function getPostImageUrls(post) {
   const images = Array.isArray(post.images) && post.images.length > 0
@@ -113,10 +113,10 @@ export async function PATCH(req, { params }) {
       images,
       contentRef,
       entities,
+      topicPageId,
       communityId,
       hasPoll,
       pollOptions,
-      tags,
       isPublic,
       ogMeta,
     } = await req.json();
@@ -125,7 +125,7 @@ export async function PATCH(req, { params }) {
 
     const post = await Post.findById(id)
       .setOptions({ includeExpired: true })
-      .select("userId authorName isDeleted isPublic shadowBanned tags communityId hasPoll image imageVariants images pollOptions contentRef entities");
+      .select("userId authorName isDeleted isPublic shadowBanned tags topicPageId communityId hasPoll image imageVariants images pollOptions contentRef entities");
 
     if (!post) {
       return NextResponse.json({ message: "Post not found" }, { status: 404 });
@@ -142,9 +142,12 @@ export async function PATCH(req, { params }) {
       return NextResponse.json({ message: "Forbidden" }, { status: 403 });
     }
 
-    const communityResult = await resolveActivityCommunityId(communityId, { currentId: post.communityId });
-    if (communityResult.error) {
-      return NextResponse.json({ message: communityResult.error }, { status: 400 });
+    const taxonomy = await resolveActivityTaxonomy({
+      topicPageId: topicPageId === undefined ? post.topicPageId : topicPageId,
+      communityId: communityId === undefined ? post.communityId : communityId,
+    });
+    if (taxonomy.error) {
+      return NextResponse.json({ message: taxonomy.error }, { status: 400 });
     }
 
     // Validate content
@@ -164,7 +167,6 @@ export async function PATCH(req, { params }) {
       : [];
     const fieldsToValidate = [
       content,
-      ...(Array.isArray(tags) ? tags : []),
       ...pollTextsToCheck,
     ].filter(Boolean);
 
@@ -268,8 +270,8 @@ export async function PATCH(req, { params }) {
         post.pollOptions = [];
       }
     }
-    if (tags !== undefined) post.tags = tags;
-    if (communityResult.communityId !== undefined) post.communityId = communityResult.communityId;
+    post.topicPageId = taxonomy.topicPageId;
+    post.communityId = taxonomy.communityId;
     if (entities !== undefined) {
       post.entities = normalizePostEntities(entities);
       post.contentRef = post.entities.length > 0 ? post.entities[0] : null;
@@ -306,7 +308,12 @@ export async function PATCH(req, { params }) {
     revalidateTag(`profile-${post.userId}`);
     revalidatePath(`/posts/${id}`);
 
-    return NextResponse.json({ message: "Post updated", id });
+    return NextResponse.json({
+      message: "Post updated",
+      id,
+      topicPageId: post.topicPageId ? String(post.topicPageId) : null,
+      communityId: post.communityId ? String(post.communityId) : null,
+    });
   } catch (err) {
     console.error("PATCH /api/post/[id] error:", err);
     return NextResponse.json({ message: "Failed to update post" }, { status: 500 });

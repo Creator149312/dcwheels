@@ -41,6 +41,7 @@ export function useFeedCache({
   docType = '',
   q = '',
   communityId = '',
+  topicPageId = '',
   sort = '',
   cacheScope = '',
   limit = 8,
@@ -112,6 +113,7 @@ export function useFeedCache({
           ...(docType && { docType }),
           ...(q && { q }),
           ...(communityId && { communityId }),
+          ...(topicPageId && { topicPageId }),
           ...(sort && { sort }),
           ...(cursor && { cursor }),
         });
@@ -150,7 +152,7 @@ export function useFeedCache({
         if (!isSWR) setLoading(false);
       }
     },
-    [type, externalId, tag, userId, docType, q, communityId, sort, cacheScope, limit, endpoint, requestPage]
+    [type, externalId, tag, userId, docType, q, communityId, topicPageId, sort, cacheScope, limit, endpoint, requestPage]
   );
 
   /**

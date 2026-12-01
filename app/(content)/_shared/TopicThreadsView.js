@@ -110,6 +110,7 @@ export function TopicPageHeader({ topic, communitySlot = null }) {
   const createQuery = new URLSearchParams({
     cr_type: type,
     cr_id: String(topic.relatedId || entityId),
+    cr_topic_page_id: entityId,
     cr_slug: topic.slug || "",
     cr_title: (topic.title || "").slice(0, 100),
   }).toString();
@@ -327,6 +328,7 @@ export function TopicPageHeader({ topic, communitySlot = null }) {
 export function TopicFeedShell({
   type,
   relatedId,
+  topicPageId,
   tag,
   displayTitle,
   slug,
@@ -386,6 +388,7 @@ export function TopicFeedShell({
             relatedId
               ? {
                   type,
+                  topicPageId: String(topicPageId || ""),
                   externalId: String(relatedId),
                   slug,
                   title: displayTitle,
@@ -416,11 +419,12 @@ export function TopicFeedShell({
       {/* Feed Stream */}
       <div className="w-full">
         <InfiniteFeedStream
-          key={`${type}-${relatedId || tag}-${sortTab}-${docFilter}`}
+          key={`${type}-${topicPageId || relatedId || tag}-${sortTab}-${docFilter}`}
           initialItems={sortTab === "top" && docFilter === "post,wheel,list" ? initialFeed : []}
           initialNextCursor={sortTab === "top" && docFilter === "post,wheel,list" ? initialCursor : null}
           type={type}
           externalId={relatedId}
+          topicPageId={topicPageId}
           tag={tag}
           relatedPages={relatedPages}
           currentContextId={relatedId}

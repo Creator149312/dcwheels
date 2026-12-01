@@ -8,7 +8,7 @@ import WheelFeedCard from "@components/WheelFeedCard";
 import ListShelf from "@components/feed/ListShelf";
 import TopicFeedCard from "@components/feed/TopicFeedCard";
 import VirtualizedFeed from "@components/feed/VirtualizedFeed";
-import { getFeedItemKey, buildStandardFeed, applyWarmOrder } from "@/utils/feedUtils";
+import { buildOrderedFeed, buildStageAwareFeed, applyWarmOrder } from "@/utils/feedUtils";
 import { getAffinityShares } from "@/utils/affinity";
 import dynamic from "next/dynamic";
 
@@ -27,6 +27,12 @@ const PREVIEWABLE_ENTITY_TYPES = new Set(["anime", "movie", "game", "character"]
 
 const FEED_LAYOUT = { adInterval: 6, topicPosition: 5 };
 const EMPTY_RELATED = [];
+
+function buildContextFeed(items, options, isFilteredFeed) {
+  return isFilteredFeed
+    ? buildOrderedFeed(items, options)
+    : buildStageAwareFeed(items, options);
+}
 
 function RelatedTopicCard({ related, onPreview }) {
   const relatedTitle =
@@ -195,6 +201,7 @@ export default function InfiniteFeedStream({
   userId = null,
   docType = null,
   communityId = null,
+  topicPageId = null,
   sort = '',
   q = null,
   endpoint = "/api/feed",
@@ -219,10 +226,15 @@ export default function InfiniteFeedStream({
     userId: userId || '',
     docType: docType || '',
     communityId: communityId ? String(communityId) : '',
+    topicPageId: topicPageId ? String(topicPageId) : '',
     sort: sort || '',
     q: q || '',
     endpoint,
-    cacheScope: cacheScope || (sort ? `sort:${sort}` : ''),
+    cacheScope: [
+      cacheScope,
+      topicPageId ? `topic:${topicPageId}:staged-v1` : "",
+      sort ? `sort:${sort}` : "",
+    ].filter(Boolean).join(":"),
     limit: 8,
     initialItems,
     initialNextCursor,
@@ -233,7 +245,7 @@ export default function InfiniteFeedStream({
   const [stableItems, setStableItems] = useState(() => {
     if (initialItems && initialItems.length > 0) {
       // No warm ordering here: localStorage differs server vs client → hydration mismatch.
-      return buildStandardFeed(initialItems, FEED_LAYOUT);
+      return buildContextFeed(initialItems, FEED_LAYOUT, Boolean(communityId || topicPageId));
     }
     return [];
   });
@@ -261,12 +273,16 @@ export default function InfiniteFeedStream({
 
     const shares = type === "global" || !type ? getAffinityShares() : null;
     const ordered = shares ? applyWarmOrder(newRawItems, shares) : newRawItems;
-    const batch = buildStandardFeed(ordered, { ...FEED_LAYOUT, slotOffset: slotCountRef.current });
+    const batch = buildContextFeed(
+      ordered,
+      { ...FEED_LAYOUT, slotOffset: slotCountRef.current },
+      Boolean(communityId || topicPageId)
+    );
     slotCountRef.current += batch.filter((it) => !it.isAdMarker).length;
 
     // Append-only: rendered rows never move, so the scroll position never jumps.
     setStableItems(prev => [...prev, ...batch]);
-  }, [items, type]);
+  }, [items, type, communityId, topicPageId]);
 
   // Listen for instant / optimistic client-side post creation events
   useEffect(() => {
@@ -274,6 +290,7 @@ export default function InfiniteFeedStream({
       const newPost = e.detail;
       if (!newPost || !newPost._id) return;
       if (communityId && String(newPost.communityId || "") !== String(communityId)) return;
+      if (topicPageId && String(newPost.topicPageId || "") !== String(topicPageId)) return;
       if (processedIdsRef.current.has(newPost._id)) return;
       processedIdsRef.current.add(newPost._id);
 
@@ -325,6 +342,9 @@ export default function InfiniteFeedStream({
           if (communityId && String(updatedPost.communityId || "") !== String(communityId)) {
             return [];
           }
+          if (topicPageId && String(updatedPost.topicPageId || "") !== String(topicPageId)) {
+            return [];
+          }
           return [{
             ...item,
             ...updatedPost,
@@ -346,10 +366,17 @@ export default function InfiniteFeedStream({
       window.removeEventListener("spinpapa:postFailed", handlePostFailed);
       window.removeEventListener("spinpapa:postUpdated", handlePostUpdated);
     };
-  }, [communityId]);
+  }, [communityId, topicPageId]);
 
   const renderItem = useCallback((item, index) => {
     const showRecommendations = index === 2 && relatedPages.length > 0;
+    const previousContentItem = stableItems
+      .slice(0, index)
+      .reverse()
+      .find((feedItem) => !feedItem.isAdMarker);
+    const showCommunityHeading =
+      item._feedStage === "community" &&
+      previousContentItem?._feedStage !== "community";
 
     if (item.isAdMarker) {
       return <AdsUnit slot="4694567949" />;
@@ -357,6 +384,13 @@ export default function InfiniteFeedStream({
 
     return (
       <>
+        {showCommunityHeading && (
+          <div className="mb-3 rounded-xl border border-border/60 bg-muted/40 px-4 py-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+              More from {item._feedStageLabel || "the linked Community"}
+            </p>
+          </div>
+        )}
         {showRecommendations && (
           <RelatedTopicCarousel title="Recommended for You" relatedPages={relatedPages} />
         )}
@@ -372,7 +406,7 @@ export default function InfiniteFeedStream({
         ) : null}
       </>
     );
-  }, [relatedPages, currentContextId, communityId]);
+  }, [relatedPages, currentContextId, communityId, stableItems]);
 
   if (!items || items.length === 0) {
     if (error && !loadingMore) {

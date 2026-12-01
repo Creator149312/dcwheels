@@ -76,10 +76,10 @@ const TIER_PRESETS = [
 ];
 
 const LIST_STARTERS = [
-  { label: "Top 10 Anime", name: "Top 10 Anime", format: "ranked", presetId: "classic", tags: ["anime"], category: "anime" },
-  { label: "Movie Night Tier List", name: "Movie Night Tier List", format: "tiered", presetId: "verdict", tags: ["movies"], category: "movie" },
-  { label: "Game Tier List", name: "Game Tier List", format: "tiered", presetId: "classic", tags: ["gaming"], category: "game" },
-  { label: "Hot Take Ranking", name: "Hot Take Ranking", format: "tiered", presetId: "hottake", tags: [], category: "all" },
+  { label: "Top 10 Anime", name: "Top 10 Anime", format: "ranked", presetId: "classic", category: "anime" },
+  { label: "Movie Night Tier List", name: "Movie Night Tier List", format: "tiered", presetId: "verdict", category: "movie" },
+  { label: "Game Tier List", name: "Game Tier List", format: "tiered", presetId: "classic", category: "game" },
+  { label: "Hot Take Ranking", name: "Hot Take Ranking", format: "tiered", presetId: "hottake", category: "all" },
 ];
 
 export default function CreateListClient() {
@@ -87,18 +87,38 @@ export default function CreateListClient() {
   const searchParams = useSearchParams();
   const editListId = searchParams.get("edit");
   const isEditMode = Boolean(editListId);
+  const topicPageIdParam = searchParams.get("cr_topic_page_id");
+  const queryTopicType = searchParams.get("cr_type");
+  const queryTopicId = searchParams.get("cr_id");
   const { data: session } = useSession();
   const openLoginPrompt = useLoginPrompt();
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [tags, setTags] = useState([]);
   const [format, setFormat] = useState("ranked");
   const [tierConfig, setTierConfig] = useState(DEFAULT_TIERS);
   const [isPublic, setIsPublic] = useState(true);
-  const communityParam = searchParams.get("community");
+  const communityParam = topicPageIdParam ? null : searchParams.get("community");
   const [communityId, setCommunityId] = useState(undefined);
-  const [selectedEntities, setSelectedEntities] = useState([]);
+  const [selectedEntities, setSelectedEntities] = useState(() => {
+    if (
+      editListId ||
+      searchParams.get("remix") ||
+      searchParams.get("fork") ||
+      !topicPageIdParam ||
+      !queryTopicType ||
+      !queryTopicId
+    ) {
+      return [];
+    }
+    return [{
+      type: queryTopicType,
+      topicPageId: topicPageIdParam,
+      externalId: queryTopicId,
+      slug: searchParams.get("cr_slug") || "",
+      title: searchParams.get("cr_title") || queryTopicId,
+    }];
+  });
   const [items, setItems] = useState([]);
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -142,11 +162,34 @@ export default function CreateListClient() {
           const existing = data.list;
           setName(existing.name || "");
           setDescription(existing.description || "");
-          setTags(Array.isArray(existing.tags) ? existing.tags : []);
           setFormat(existing.format === "tiered" ? "tiered" : "ranked");
           if (existing.tierConfig?.length) setTierConfig(existing.tierConfig);
           setIsPublic(existing.isPublic ?? true);
           setCommunityId(existing.communityId || null);
+          const existingTopics = Array.isArray(existing.relatedTopics)
+            ? existing.relatedTopics.map((topic) => ({
+                ...topic,
+                externalId: String(topic.externalId || topic.id || ""),
+                title: topic.title || topic.slug || String(topic.id || ""),
+              }))
+            : [];
+          if (existing.topicPage?._id) {
+            setSelectedEntities([
+              {
+                type: existing.topicPage.type,
+                topicPageId: String(existing.topicPage._id),
+                externalId: String(existing.topicPage.relatedId || existing.topicPage._id),
+                slug: existing.topicPage.slug || "",
+                title: existing.topicPage.title || existing.topicPage.slug || "Topic Page",
+                image: existing.topicPage.cover || null,
+              },
+              ...existingTopics.filter((topic) =>
+                String(topic.externalId) !== String(existing.topicPage.relatedId || existing.topicPage._id)
+              ),
+            ]);
+          } else {
+            setSelectedEntities(existingTopics);
+          }
           setForkedFrom(existing.forkedFrom?.listId ? existing.forkedFrom : null);
           setItems((existing.items || []).map((item, index) => ({
             ...item,
@@ -173,7 +216,6 @@ export default function CreateListClient() {
             const baseName = parent.name || "List";
             setName(baseName.endsWith("(Remix)") ? baseName : `${baseName} (Remix)`);
             setDescription(parent.description || "");
-            if (Array.isArray(parent.tags)) setTags(parent.tags);
             if (["standard", "ranked", "tiered"].includes(parent.format)) {
               setFormat(parent.format === "standard" ? "ranked" : parent.format);
             }
@@ -202,7 +244,6 @@ export default function CreateListClient() {
         if (parsed && typeof parsed === "object") {
           if (parsed.name) setName(parsed.name);
           if (parsed.description) setDescription(parsed.description);
-          if (Array.isArray(parsed.tags)) setTags(parsed.tags);
           if (["standard", "ranked", "tiered"].includes(parsed.format)) {
             setFormat(parsed.format === "standard" ? "ranked" : parsed.format);
           }
@@ -259,7 +300,6 @@ export default function CreateListClient() {
       const draftObj = {
         name,
         description,
-        tags,
         format,
         tierConfig,
         isPublic,
@@ -273,7 +313,7 @@ export default function CreateListClient() {
     } catch (e) {
       console.warn("Failed to save draft to localStorage:", e);
     }
-  }, [isEditMode, name, description, tags, format, tierConfig, isPublic, communityId, selectedEntities, items, forkedFrom, hasLoadedDraft, loading]);
+  }, [isEditMode, name, description, format, tierConfig, isPublic, communityId, selectedEntities, items, forkedFrom, hasLoadedDraft, loading]);
 
   useEffect(() => {
     if (!hasLoadedDraft || typeof window === "undefined") return;
@@ -374,7 +414,6 @@ export default function CreateListClient() {
   const handleResetDraft = () => {
     setName("");
     setDescription("");
-    setTags([]);
     setFormat("ranked");
     setTierConfig(DEFAULT_TIERS);
     setIsPublic(true);
@@ -422,11 +461,6 @@ export default function CreateListClient() {
       return;
     }
 
-    if (tags.some((t) => typeof t !== "string" || t.length > 30)) {
-      setError("Each tag must be 30 characters or less.");
-      return;
-    }
-
     if (items.length > MAX_LIST_ITEMS) {
       setError(`Lists can have at most ${MAX_LIST_ITEMS} items.`);
       return;
@@ -466,20 +500,22 @@ export default function CreateListClient() {
       const requestBody = {
         name: trimmedName,
         description: trimmedDesc,
-        tags,
         format,
         ...(format === "tiered" ? { tierConfig } : {}),
         ...(isEditMode
           ? { items: requestItems, expectedUpdatedAt: editUpdatedAt }
           : {
               isPublic,
-              communityId,
-              relatedTopics: selectedEntities
-                .filter((entity) => entity?.type && entity?.externalId)
-                .map((entity) => ({ type: entity.type, id: String(entity.externalId) })),
               forkedFromListId: forkedFrom?.listId || undefined,
               items: requestItems,
             }),
+        communityId,
+        topicPageId: communityId
+          ? null
+          : selectedEntities.find((entity) => entity?.topicPageId)?.topicPageId || null,
+        relatedTopics: selectedEntities
+          .filter((entity) => entity?.type && entity?.externalId)
+          .map((entity) => ({ type: entity.type, id: String(entity.externalId) })),
       };
       const res = await fetch(isEditMode ? `/api/unifiedlist/${encodeURIComponent(editListId)}` : "/api/unifiedlist", {
         method: isEditMode ? "PUT" : "POST",
@@ -531,7 +567,6 @@ export default function CreateListClient() {
   );
   const detailsBadgeCount =
     (description.trim() ? 1 : 0) +
-    (tags.length > 0 ? 1 : 0) +
     (selectedEntities.length > 0 ? 1 : 0) +
     (communityId ? 1 : 0) +
     (!isPublic ? 1 : 0);
@@ -736,9 +771,6 @@ export default function CreateListClient() {
                     setFormat(starter.format);
                     const matchedPreset = TIER_PRESETS.find((p) => p.id === starter.presetId);
                     if (matchedPreset) setTierConfig(matchedPreset.tiers);
-                    if (starter.tags.length > 0) {
-                      setTags((prev) => Array.from(new Set([...prev, ...starter.tags])));
-                    }
                     if (starter.category) {
                       setItemCategory(starter.category);
                     }
@@ -750,6 +782,12 @@ export default function CreateListClient() {
                 </button>
               ))}
             </div>
+          )}
+          {items.filter((item) => item?.type === "entity").length < 5 && (
+            <p className="text-xs text-muted-foreground">
+              Add {5 - items.filter((item) => item?.type === "entity").length} more catalog item
+              {5 - items.filter((item) => item?.type === "entity").length === 1 ? "" : "s"} for discovery feeds.
+            </p>
           )}
         </div>
 
@@ -824,30 +862,15 @@ export default function CreateListClient() {
 
           {showDetails && (
             <div className="px-4 pb-4 pt-2 border-t border-border/50 space-y-3.5 animate-in fade-in slide-in-from-top-1 duration-150">
-              {isEditMode ? (
-                <p className="text-xs text-muted-foreground">
-                  Tags, community, and related-topic settings stay unchanged when editing this list.
-                </p>
-              ) : <AboutTopicPicker
+              <AboutTopicPicker
                 compact
                 entities={selectedEntities}
-                onEntitiesChange={(nextEntities) => {
-                  setSelectedEntities(nextEntities);
-                  const subjectTags = nextEntities
-                    .map((e) => (e.slug || e.title || "").toLowerCase().trim())
-                    .filter(Boolean);
-                  if (subjectTags.length > 0) {
-                    setTags((prev) => Array.from(new Set([...prev, ...subjectTags])));
-                  }
-                }}
+                onEntitiesChange={setSelectedEntities}
                 communityId={communityId}
                 onCommunityChange={setCommunityId}
-                tags={tags}
-                onTagsChange={setTags}
                 suggestionText={suggestionText}
-                suggestionTags={tags}
                 disabled={loading}
-              />}
+              />
 
               {/* Description */}
               <div className="space-y-1.5">

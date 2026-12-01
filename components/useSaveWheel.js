@@ -196,16 +196,6 @@ function triggerBackgroundPreviewUpload(wheelId, wheelDataToDraw) {
   }
 }
 
-function getQueryParams() {
-  if (typeof window === "undefined") return { type: null, id: null, tag: null };
-  const params = new URLSearchParams(window.location.search);
-  return {
-    type: params.get("type") || params.get("cr_type"),
-    id: params.get("id") || params.get("cr_id"),
-    tag: params.get("tag"),
-  };
-}
-
 // Uploads a single data: URL to Blob storage and returns the public URL.
 async function uploadDataUrl(dataUrl) {
   const res = await fetch("/api/upload-segment-image", {
@@ -317,7 +307,7 @@ export function useSaveWheel({ createdBy, segData, wheelData, wheelType }) {
     description,
     selectedWheel,
     selectedTopics,
-    selectedTags,
+    topicPageId,
     communityId,
     e,
   }) => {
@@ -338,14 +328,6 @@ export function useSaveWheel({ createdBy, segData, wheelData, wheelType }) {
       return false;
     }
 
-    const { id, type, tag } = getQueryParams();
-
-    // Merge topic sources:
-    //   1. The save-modal's multi-select (`selectedTopics`) — user-picked
-    //      from segment auto-detection.
-    //   2. The `?type=&id=` or `?cr_type=&cr_id=` query string — preserves the "clicked Create
-    //      Wheel from a TopicPage" flow.
-    // Deduplicate by `${type}:${id}` so the same topic isn't stored twice.
     const topicKey = (t) => `${t.type}:${t.id}`;
     const topicMap = new Map();
 
@@ -362,28 +344,7 @@ export function useSaveWheel({ createdBy, segData, wheelData, wheelType }) {
       }
     }
 
-    if (
-      id &&
-      type &&
-      ["anime", "movie", "game", "character", "custom"].includes(type)
-    ) {
-      const entry = { type, id: String(id) };
-      topicMap.set(topicKey(entry), entry);
-    } else if (tag) {
-      const entry = { type: "custom", id: String(tag) };
-      topicMap.set(topicKey(entry), entry);
-    }
-
-    const relatedTopics = topicMap.size > 0 ? Array.from(topicMap.values()) : undefined;
-
-    // Tags — passed straight through when the save modal opted in. An empty
-    // array explicitly wipes tags on an update; `undefined` leaves them
-    // untouched (PUT respects this via its `Array.isArray(tags)` check).
-    const tags = Array.isArray(selectedTags)
-      ? selectedTags
-          .map((t) => (typeof t === "string" ? t.trim().toLowerCase() : ""))
-          .filter((t) => t.length > 0)
-      : undefined;
+    const relatedTopics = Array.from(topicMap.values());
 
     try {
       const titleToStore = title.trim();
@@ -411,11 +372,10 @@ export function useSaveWheel({ createdBy, segData, wheelData, wheelType }) {
           wheelData: wheelDataToStore,
           type: wheelType || "basic",
           updatedAt: selectedWheel.updatedAt || undefined,
-          ...(communityId !== undefined ? { communityId: communityId || null } : {}),
+          topicPageId: topicPageId || null,
+          communityId: communityId || null,
+          relatedTopics,
         };
-
-        if (relatedTopics) body.relatedTopics = relatedTopics;
-        if (tags !== undefined) body.tags = tags;
 
         const res = await fetch(`/api/wheel/${selectedWheel._id}`, {
           method: "PUT",
@@ -478,12 +438,11 @@ export function useSaveWheel({ createdBy, segData, wheelData, wheelType }) {
           createdBy,
           wheelData: wheelDataToStore,
           type: wheelType || "basic",
-          ...(communityId !== undefined ? { communityId: communityId || null } : {}),
+          topicPageId: topicPageId || null,
+          communityId: communityId || null,
+          relatedTopics,
           ...(forkedFromWheelId ? { forkedFromWheelId } : {}),
         };
-
-        if (relatedTopics) body.relatedTopics = relatedTopics;
-        if (tags !== undefined) body.tags = tags;
 
         const res = await fetch(`/api/wheel`, {
           method: "POST",

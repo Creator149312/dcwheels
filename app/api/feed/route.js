@@ -19,7 +19,12 @@ export async function GET(req) {
     const docType = searchParams.get("docType"); 
     const q = searchParams.get("q"); 
     const communityId = searchParams.get("communityId");
+    const topicPageId = searchParams.get("topicPageId");
     const sort = searchParams.get("sort");
+
+    if (topicPageId && !mongoose.Types.ObjectId.isValid(topicPageId)) {
+      return NextResponse.json({ error: "Invalid Topic Page id." }, { status: 400 });
+    }
 
     if (communityId) {
       if (!mongoose.Types.ObjectId.isValid(communityId)) {
@@ -54,6 +59,7 @@ export async function GET(req) {
       docType, 
       q,
       communityId,
+      topicPageId,
       sort,
       limit: limit + 1, 
       cursor,
@@ -68,11 +74,15 @@ export async function GET(req) {
     // shelf items ("list" / "topic") as cursors track the primary post/wheel stream.
     const isDedicatedListFeed = docType === "list";
     const isDedicatedTopicFeed = docType === "topic";
+    const isFilteredActivityFeed = Boolean(
+      (communityId || topicPageId) && docType !== "topic"
+    );
     const nextItem =
       allItems
         .slice(limit)
         .find((i) => {
           const dt = i._docType || i.docType;
+          if (isFilteredActivityFeed) return true;
           if (isDedicatedListFeed) {
             return dt === "list";
           }
@@ -81,8 +91,7 @@ export async function GET(req) {
           }
           return dt !== "list" && dt !== "topic";
         }) || null;
-    const cursorStage = cursor?.startsWith("cat|") || cursor?.startsWith("comm|");
-    const isCatCursor = cursor && cursor.startsWith("cat|");
+    const cursorStage = cursor?.startsWith("comm|");
     const isCommunityCursor = cursor && cursor.startsWith("comm|");
     const cursorParts = cursor ? cursor.split("|") : [];
     const currentListOffset = cursorStage
@@ -96,16 +105,17 @@ export async function GET(req) {
 
     let nextCursor = null;
     if (nextItem) {
-      const isNextCat = nextItem._feedStage === "cat" || isCatCursor;
       const isNextCommunity = nextItem._feedStage === "community" || isCommunityCursor;
-      const stagePrefix = isNextCat ? "cat|" : isNextCommunity ? "comm|" : "";
+      const stagePrefix = isNextCommunity ? "comm|" : "";
       const cursorScore =
         userId || isDedicatedTopicFeed || sort === "recent"
           ? nextItem.createdAt
           : (nextItem.hotScore ?? nextItem.createdAt);
       nextCursor = (isDedicatedListFeed || isDedicatedTopicFeed)
         ? `${cursorScore}|${nextItem._id || nextItem.id}`
-        : `${stagePrefix}${cursorScore}|${nextItem._id || nextItem.id}|${nextListOffset}`;
+        : isFilteredActivityFeed
+          ? `${stagePrefix}${cursorScore}|${nextItem._id || nextItem.id}`
+          : `${stagePrefix}${cursorScore}|${nextItem._id || nextItem.id}|${nextListOffset}`;
     }
 
     const res = NextResponse.json({ 

@@ -15,7 +15,6 @@ import {
   buildPageMetadata,
   buildAffiliateLinks,
   getRelatedPages,
-  fetchTaggedWheels,
   fetchMovieExtras,
   fetchAnimeExtras,
   fetchAnimeCharacters,
@@ -60,7 +59,7 @@ export default async function GenericTopicPage({ params }) {
   const displayTitle = resolveTitle(pageDoc);
 
   // Fetch all secondary data in parallel
-  const [extras, animeCharacters, relatedPages, taggedWheels, feedData] = await Promise.all([
+  const [extras, animeCharacters, relatedPages, feedData] = await Promise.all([
     type === "movie" || type === "tv"
       ? fetchMovieExtras(relatedId)
       : type === "anime"
@@ -70,10 +69,10 @@ export default async function GenericTopicPage({ params }) {
       : { trailerKey: null, streaming: [] },
     type === "anime" ? fetchAnimeCharacters(relatedId) : [],
     getRelatedPages(pageDoc.tags || [], pageDoc._id),
-    fetchTaggedWheels(pageDoc.tags || [], pageDoc.relatedId, type),
     getFeedItems({ 
       type, 
       externalId: String(relatedId),
+      topicPageId: String(pageDoc._id),
       limit: 30 
     }),
   ]);
@@ -84,7 +83,6 @@ export default async function GenericTopicPage({ params }) {
       pageDoc={pageDoc}
       extras={extras}
       relatedPages={relatedPages}
-      taggedWheels={JSON.parse(JSON.stringify(taggedWheels))}
       animeCharacters={animeCharacters}
       displayTitle={displayTitle}
       affiliateLinks={buildAffiliateLinks(type, displayTitle)}

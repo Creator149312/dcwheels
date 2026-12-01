@@ -56,8 +56,9 @@ export default async function GamePage({ params }) {
   const feedPromise = getFeedItemsSafe({ 
     type: "game", 
     externalId: String(relatedId),
+    topicPageId: String(pageDoc._id),
     limit: 9,
-    docType: "post,wheel"
+    docType: "post,wheel,list"
   });
 
   return (

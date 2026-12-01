@@ -57,8 +57,9 @@ export default async function GenericTopicPage({ params }) {
   const feedPromise = getFeedItemsSafe({ 
     type, 
     externalId: String(relatedId),
+    topicPageId: String(pageDoc._id),
     limit: 9,
-    docType: "post,wheel"
+    docType: "post,wheel,list"
   });
 
   return (

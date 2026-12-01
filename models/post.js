@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { calculateHotScore } from "../lib/hotScore.js";
+import { isPostDiscoverable } from "../lib/discoverability.js";
 const { Schema, models } = mongoose;
 
 /**
@@ -59,6 +60,11 @@ const postSchema = new Schema(
     communityId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Community",
+      default: null,
+    },
+    topicPageId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "TopicPage",
       default: null,
     },
     excludedFromCommunityIds: {
@@ -218,14 +224,7 @@ const postSchema = new Schema(
     tags: {
       type: [String],
       default: [],
-      set: (tags) => {
-        const { normalizeTag } = require("@lib/slug");
-        return Array.isArray(tags)
-          ? tags
-              .map((t) => (typeof t === "string" ? normalizeTag(t) : t))
-              .filter(Boolean)
-          : tags;
-      },
+      immutable: true,
     },
     
     // Engagement metrics
@@ -280,6 +279,7 @@ const postSchema = new Schema(
       index: true,
     },
     indexed: { type: Boolean, default: false },
+    isDiscoverable: { type: Boolean, default: false },
 
     lastEngagementAt: { type: Date, default: null },
     hotScore: {
@@ -344,6 +344,14 @@ postSchema.index(
   }
 );
 
+postSchema.pre("validate", function () {
+  this.isDiscoverable = isPostDiscoverable(this);
+  if (this.communityId != null && this.topicPageId != null) {
+    this.invalidate("communityId", "Choose either a Topic Page or a Community, not both.");
+  }
+  if (this.isNew) this.tags = [];
+});
+
 // PARTIAL INDEXES (Top-tier optimization used by X/Threads): 
 // These indexes only include "live" public content. They are smaller, faster, 
 // and skip all deleted/shadow-banned content at the database level.
@@ -379,7 +387,15 @@ postSchema.index(
 );
 
 postSchema.index(
-  { communityId: 1, isPublic: 1, hotScore: -1, _id: -1 },
+  { isDiscoverable: 1, hotScore: -1, _id: -1 },
+  { partialFilterExpression: { isDeleted: false, shadowBanned: false, isPublic: true } }
+);
+postSchema.index(
+  { communityId: 1, isDiscoverable: 1, hotScore: -1, _id: -1 },
+  { partialFilterExpression: { isDeleted: false, shadowBanned: false, isPublic: true } }
+);
+postSchema.index(
+  { topicPageId: 1, isDiscoverable: 1, hotScore: -1, _id: -1 },
   { partialFilterExpression: { isDeleted: false, shadowBanned: false, isPublic: true } }
 );
 

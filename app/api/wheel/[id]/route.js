@@ -7,7 +7,8 @@ import { revalidateTag, revalidatePath } from "next/cache";
 import mongoose from "mongoose";
 import { syncWheelIndexedState } from "@lib/wheelIndexGate";
 import { validateContentSafety, validateWheelSegmentsSafety } from "@lib/contentSafety";
-import { resolveActivityCommunityId } from "@lib/activityCommunity";
+import { resolveActivityTaxonomy } from "@lib/activityTaxonomy";
+import { isWheelDiscoverable } from "@lib/discoverability";
 
 // Strip base64 images from segment data before persisting to DB.
 function sanitizeSegments(data) {
@@ -30,7 +31,7 @@ export async function PUT(request, { params }) {
     const { userId: sessionUserId } = sessionData;
 
     const { id } = params;
-    const { title, description, data, wheelData, relatedTopics, tags, type, updatedAt, communityId } =
+    const { title, description, data, wheelData, relatedTopics, type, updatedAt, topicPageId, communityId } =
       await request.json();
     const titleError = validateWheelTitle(title);
     if (titleError) {
@@ -38,7 +39,7 @@ export async function PUT(request, { params }) {
     }
 
     await connectMongoDB();
-    const existing = await Wheel.findById(id).select("userId updatedAt wheelType communityId").lean();
+    const existing = await Wheel.findById(id).select("userId updatedAt wheelType topicPageId communityId").lean();
     if (!existing) {
       return NextResponse.json({ error: "Wheel not found" }, { status: 404 });
     }
@@ -48,9 +49,12 @@ export async function PUT(request, { params }) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const communityResult = await resolveActivityCommunityId(communityId, { currentId: existing.communityId });
-    if (communityResult.error) {
-      return NextResponse.json({ error: communityResult.error }, { status: 400 });
+    const taxonomy = await resolveActivityTaxonomy({
+      topicPageId: topicPageId === undefined ? existing.topicPageId : topicPageId,
+      communityId: communityId === undefined ? existing.communityId : communityId,
+    });
+    if (taxonomy.error) {
+      return NextResponse.json({ error: taxonomy.error }, { status: 400 });
     }
 
     // Optimistic locking check: if client sent an updatedAt timestamp, verify
@@ -81,7 +85,6 @@ export async function PUT(request, { params }) {
     const safetyCheck = validateContentSafety([
       title,
       description,
-      ...(Array.isArray(tags) ? tags : []),
     ]);
     if (!safetyCheck.isSafe) {
       return NextResponse.json({ error: safetyCheck.error }, { status: 400 });
@@ -94,27 +97,20 @@ export async function PUT(request, { params }) {
       }
     }
 
-    // Only patch relatedTopics / tags when the client actually sent them.
-    // Otherwise a partial update (e.g. title-only save) would clobber those
-    // fields to undefined.
+    // Only patch relatedTopics when the client actually sent them.
     const update = {
       title,
       description,
       data: sanitizeSegments(data),
+      isDiscoverable: isWheelDiscoverable({ data }),
       wheelData,
       ...(type && ["basic", "quiz"].includes(type) ? { wheelType: type } : {}),
     };
     if (Array.isArray(relatedTopics)) {
       update.relatedTopics = relatedTopics;
     }
-    if (Array.isArray(tags)) {
-      update.tags = tags.filter(
-        (t) => typeof t === "string" && t.trim().length > 0
-      );
-    }
-    if (communityResult.communityId !== undefined) {
-      update.communityId = communityResult.communityId;
-    }
+    update.topicPageId = taxonomy.topicPageId;
+    update.communityId = taxonomy.communityId;
 
     const updatedWheel = await Wheel.findByIdAndUpdate(id, update, { new: true }).lean();
 
@@ -135,7 +131,12 @@ export async function PUT(request, { params }) {
       console.warn("Revalidation error after wheel update:", cacheErr);
     }
 
-    return NextResponse.json({ message: "Wheel updated", updatedAt: updatedWheel?.updatedAt }, { status: 200 });
+    return NextResponse.json({
+      message: "Wheel updated",
+      updatedAt: updatedWheel?.updatedAt,
+      topicPageId: updatedWheel?.topicPageId ? String(updatedWheel.topicPageId) : null,
+      communityId: updatedWheel?.communityId ? String(updatedWheel.communityId) : null,
+    }, { status: 200 });
   } catch (e) {
     console.error("PUT /api/wheel/[id] failed:", e);
     return NextResponse.json(

@@ -56,8 +56,9 @@ export default async function AnimePage({ params }) {
   const feedPromise = getFeedItemsSafe({ 
     type: "anime", 
     externalId: String(relatedId),
+    topicPageId: String(pageDoc._id),
     limit: 9,
-    docType: "post,wheel"
+    docType: "post,wheel,list"
   });
 
   return (

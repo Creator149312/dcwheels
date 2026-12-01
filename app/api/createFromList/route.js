@@ -40,7 +40,6 @@ Requirements:
 - Include the following fields:
   - title: same as input title
   - description: 2–3 friendly sentences describing what this page is about
-  - tags: 2–4 short tags relevant to the topic
   - content: an array of objects, each with:
       { "type": "paragraph", "text": "..." }
     Generate 2–3 paragraphs explaining or describing the topic.
@@ -53,7 +52,6 @@ Example format:
   "european_roulette_picker_wheel": {
     "title": "European Roulette Picker Wheel",
     "description": "Spin the wheel to simulate the European Roulette game...",
-    "tags": ["Games", "Numbers"],
     "content": [
       { "type": "paragraph", "text": "Paragraph one..." },
       { "type": "paragraph", "text": "Paragraph two..." }
@@ -101,7 +99,6 @@ Output JSON only.
       !data ||
       !data.title ||
       !data.description ||
-      !Array.isArray(data.tags) ||
       !Array.isArray(data.content) ||
       !Array.isArray(data.segments)
     ) {

@@ -95,6 +95,55 @@ export function buildStandardFeed(items = [], options = {}) {
   return adInjectedFeed;
 }
 
+export function buildStageAwareFeed(items = [], options = {}) {
+  if (!items.some((item) => item._feedStage)) {
+    return buildStandardFeed(items, options);
+  }
+
+  const stages = new Map();
+  for (const item of items) {
+    const stage = item._feedStage || "direct";
+    if (!stages.has(stage)) stages.set(stage, []);
+    stages.get(stage).push(item);
+  }
+
+  let slotOffset = options.slotOffset || 0;
+  const feed = [];
+  for (const stageItems of stages.values()) {
+    const batch = buildStandardFeed(stageItems, { ...options, slotOffset });
+    feed.push(...batch);
+    slotOffset += batch.filter((item) => !item.isAdMarker).length;
+  }
+  return feed;
+}
+
+export function buildOrderedFeed(items = [], options = {}) {
+  const { adInterval = 6, slotOffset = 0 } = options;
+  const stages = new Map();
+  for (const item of items) {
+    const stage = item._feedStage || "direct";
+    if (!stages.has(stage)) stages.set(stage, []);
+    stages.get(stage).push(item);
+  }
+
+  const feed = [];
+  let contentOffset = slotOffset;
+  for (const stageItems of stages.values()) {
+    stageItems.forEach((item, index) => {
+      feed.push(item);
+      contentOffset += 1;
+      if (contentOffset % adInterval === 0 && index < stageItems.length - 1) {
+        feed.push({
+          isAdMarker: true,
+          docType: "ad",
+          id: `ad-${contentOffset}-${item.id || item._id}`,
+        });
+      }
+    });
+  }
+  return feed;
+}
+
 /**
  * Reorder a batch of feed items for the warm state: boost items whose tags
  * match the user's tracked affinities, while reserving a permanent discovery

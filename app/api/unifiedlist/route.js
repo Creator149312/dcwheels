@@ -9,7 +9,7 @@ import { createImmutableGlobalSlug, getListUrl } from "@utils/UrlHandler";
 import { syncListIndexedState } from "@lib/listIndexGate";
 import { validateContentSafety, validateListItemsSafety } from "@lib/contentSafety";
 import { calculateDiffRatio } from "@lib/contentDiff";
-import { inferActivityCommunityId, resolveActivityCommunityId } from "@lib/activityCommunity";
+import { resolveActivityTaxonomy } from "@lib/activityTaxonomy";
 import { refreshEntityHotScore } from "@lib/hotScore";
 
 // GET returns the logged-in user's lists, paginated. The route is private
@@ -169,19 +169,19 @@ export async function POST(req) {
     const {
       name,
       description = "",
-      tags = [],
       isPublic = true,
       format = "standard",
       tierConfig,
       items = [],
       forkedFromListId,
+      topicPageId,
       communityId,
       relatedTopics = [],
     } = body;
 
-    const communityResult = await resolveActivityCommunityId(communityId);
-    if (communityResult.error) {
-      return NextResponse.json({ error: communityResult.error }, { status: 400 });
+    const taxonomy = await resolveActivityTaxonomy({ topicPageId, communityId });
+    if (taxonomy.error) {
+      return NextResponse.json({ error: taxonomy.error }, { status: 400 });
     }
 
     const VALID_FORMATS = ["standard", "ranked", "tiered"];
@@ -213,21 +213,10 @@ export async function POST(req) {
       );
     }
 
-    if (tags && Array.isArray(tags)) {
-      const invalidTag = tags.find((t) => typeof t !== "string" || t.length > 30);
-      if (invalidTag !== undefined) {
-        return NextResponse.json(
-          { error: "Each tag must be a string with 30 characters or less." },
-          { status: 400 }
-        );
-      }
-    }
-
     // Tier 1 Content Safety Gate (Write-Time Hard Reject)
     const safetyCheck = validateContentSafety([
       name,
       description,
-      ...(Array.isArray(tags) ? tags : []),
     ]);
     if (!safetyCheck.isSafe) {
       return NextResponse.json({ error: safetyCheck.error }, { status: 400 });
@@ -324,39 +313,22 @@ export async function POST(req) {
     // URL is guaranteed unique even when multiple lists share the same name.
     const idForSlug = new mongoose.Types.ObjectId().toString();
     const slug = await createImmutableGlobalSlug({ title: trimmedName, id: idForSlug });
-    const resolvedCommunityId = communityId === undefined && !communityResult.communityId
-      ? await inferActivityCommunityId(
-          sanitizedItems
-            .filter((item) => item.type === "entity")
-            .map((item) => ({
-              type: item.entityType,
-              relatedId: item.entityId,
-              slug: item.slug,
-            })),
-          {
-            tags,
-            text: [trimmedName, description].filter(Boolean).join(" "),
-            docType: "list",
-          }
-        )
-      : communityResult.communityId;
-
     const newList = await UnifiedList.create({
       _id: idForSlug,
       userId,
       name: trimmedName,
       description,
-      tags: Array.isArray(tags) ? tags : [],
       items: sanitizedItems,
       relatedTopics: Array.isArray(relatedTopics)
         ? [...new Map(relatedTopics
             .filter((topic) => topic && ["anime", "movie", "game", "character", "custom"].includes(topic.type) && typeof topic.id === "string")
             .map((topic) => [`${topic.type}:${topic.id}`, { type: topic.type, id: topic.id }])).values()]
         : [],
+      topicPageId: taxonomy.topicPageId,
+      communityId: taxonomy.communityId,
       isPublic: typeof isPublic === "boolean" ? isPublic : true,
       slug,
       format: listFormat,
-      ...(resolvedCommunityId ? { communityId: resolvedCommunityId } : {}),
       ...(Array.isArray(tierConfig) && tierConfig.length > 0 ? { tierConfig } : {}),
       ...(forkSource ? { forkedFrom: { listId: forkSource._id, userId: forkSource.userId }, diffRatio } : {}),
     });
@@ -382,6 +354,8 @@ export async function POST(req) {
       description: newList.description,
       tags: newList.tags,
       relatedTopics: newList.relatedTopics || [],
+      topicPageId: newList.topicPageId ? String(newList.topicPageId) : null,
+      communityId: newList.communityId ? String(newList.communityId) : null,
       createdAt: newList.createdAt,
       updatedAt: newList.updatedAt,
       isPublic: newList.isPublic ?? true,

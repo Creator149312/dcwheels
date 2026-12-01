@@ -53,9 +53,11 @@ export default async function CharacterPage({ params }) {
   // Kicked off as async Promises to support fast loading and Suspense streaming
   const relatedPagesPromise = getRelatedPages(pageDoc.tags || [], pageDoc._id);
   const feedPromise = getFeedItemsSafe({ 
-    tag: displayTitle,
+    type: "character",
+    externalId: String(relatedId),
+    topicPageId: String(pageDoc._id),
     limit: 9,
-    docType: "post,wheel"
+    docType: "post,wheel,list"
   });
 
   return (

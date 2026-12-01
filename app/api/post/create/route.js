@@ -5,14 +5,12 @@ import { connectMongoDB } from "@lib/mongodb";
 import Post from "@models/post";
 import User from "@models/user";
 import Wheel from "@models/wheel";
-import TopicPage from "@models/topicpage";
 import UnifiedList from "@models/unifiedlist";
 import { createNotification } from "@/lib/notificationService";
 import { sessionUser } from "@utils/SessionData";
 import { shadowBanUser } from "@lib/shadowBan";
 import { validateContentSafety } from "@lib/contentSafety";
-import { normalizeTag, validateCustomTopicTag } from "@lib/slug";
-import { inferActivityCommunityId, resolveActivityCommunityId } from "@lib/activityCommunity";
+import { resolveActivityTaxonomy } from "@lib/activityTaxonomy";
 import { checkRateLimit, getIpFromRequest, rateLimitResponse } from "@lib/rateLimit";
 import {
   validatePollOptions,
@@ -55,10 +53,10 @@ export async function POST(req) {
       images,
       contentRef = null,
       entities = null,
+      topicPageId,
       communityId,
       hasPoll = false,
       pollOptions = [],
-      tags = [],
       isPublic = true,
       ogMeta = null,
       quotedPostId = null,
@@ -72,9 +70,9 @@ export async function POST(req) {
     const normalizedImages = imageValidation.images;
     const primaryImage = normalizedImages[0] || null;
 
-    const communityResult = await resolveActivityCommunityId(communityId);
-    if (communityResult.error) {
-      return NextResponse.json({ message: communityResult.error }, { status: 400 });
+    const taxonomy = await resolveActivityTaxonomy({ topicPageId, communityId });
+    if (taxonomy.error) {
+      return NextResponse.json({ message: taxonomy.error }, { status: 400 });
     }
 
     // ── 1. Content Restrictions ─────────────────────────────────────────────
@@ -95,7 +93,6 @@ export async function POST(req) {
       : [];
     const safetyCheck = validateContentSafety([
       masterText,
-      ...(Array.isArray(tags) ? tags : []),
       ...pollTexts,
     ]);
     if (!safetyCheck.isSafe) {
@@ -200,129 +197,6 @@ export async function POST(req) {
       finalEntities = [finalContentRef];
     }
 
-    const normalizedTags = Array.isArray(tags)
-      ? Array.from(
-          new Set(
-            tags
-              .map((t) => {
-                if (typeof t !== "string") return "";
-                const res = validateCustomTopicTag(t);
-                return res.valid ? res.slug : "";
-              })
-              .filter(Boolean)
-          )
-        ).slice(0, 5)
-      : [];
-
-    // If post is created within a parent TopicPage (contentRef is provided),
-    // automatically inherit the parent Topic's canonical slug and top genre/meta tags.
-    // This allows users to enjoy a clean-slate writing experience without having to type repetitive tags,
-    // while ensuring the post surfaces in topic feeds and tag spaces with zero external API calls.
-    if (finalContentRef?.type && (finalContentRef.slug || finalContentRef.externalId)) {
-      try {
-        const topicQuery = finalContentRef.slug
-          ? { slug: finalContentRef.slug }
-          : { type: finalContentRef.type, relatedId: finalContentRef.externalId };
-
-        const parentTopic = await TopicPage.findOne(topicQuery)
-          .select("slug tags type")
-          .lean();
-
-        if (parentTopic) {
-          const inherited = [];
-          if (parentTopic.slug) {
-            // Strip leading database/route ID prefixes like "415-clash-royale" -> "clash-royale"
-            const cleanSlug = parentTopic.slug.replace(/^\d+[-_]/, "").trim();
-            const normSlug = normalizeTag(cleanSlug);
-            if (normSlug && !inherited.includes(normSlug)) {
-              inherited.push(normSlug);
-            }
-          }
-          if (Array.isArray(parentTopic.tags)) {
-            // Inherit up to 4 top genre/theme tags to keep indexing crisp and prevent tag bloat
-            for (const t of parentTopic.tags.slice(0, 4)) {
-              const cleaned = String(t).replace(/^\d+[-_]/, "").trim();
-              const norm = normalizeTag(cleaned);
-              if (norm && !inherited.includes(norm)) {
-                inherited.push(norm);
-              }
-            }
-          }
-
-          // Merge without duplicates
-          for (const t of inherited) {
-            if (!normalizedTags.includes(t)) {
-              normalizedTags.push(t);
-            }
-          }
-        }
-      } catch (err) {
-        console.warn("Inheriting TopicPage tags failed:", err);
-      }
-    }
-
-    // Safety-net fallback: If no entities were chosen, but user provided tags,
-    // check if any tag exactly matches a canonical TopicPage slug and auto-bind.
-    if (finalEntities.length === 0 && !finalContentRef && normalizedTags.length > 0) {
-      try {
-        const matchedTopic = await TopicPage.findOne({
-          slug: { $in: normalizedTags },
-        })
-          .select("type relatedId slug title cover tags")
-          .lean();
-
-        if (matchedTopic) {
-          const autoRef = {
-            type: matchedTopic.type,
-            externalId: String(matchedTopic.relatedId),
-            slug: matchedTopic.slug,
-            title:
-              matchedTopic.title?.default ||
-              matchedTopic.title?.english ||
-              matchedTopic.title?.romaji ||
-              matchedTopic.slug,
-            image: matchedTopic.cover || null,
-            segmentCount: 0,
-          };
-          finalContentRef = autoRef;
-          finalEntities = [autoRef];
-
-          // Inherit tags from matched topic as well
-          const matchedSlug = normalizeTag(matchedTopic.slug);
-          if (matchedSlug && !normalizedTags.includes(matchedSlug)) {
-            normalizedTags.unshift(matchedSlug);
-          }
-          if (Array.isArray(matchedTopic.tags)) {
-            for (const t of matchedTopic.tags.slice(0, 4)) {
-              const norm = normalizeTag(t);
-              if (norm && !normalizedTags.includes(norm)) {
-                normalizedTags.push(norm);
-              }
-            }
-          }
-        }
-      } catch (e) {
-        console.warn("TopicPage tag fallback match failed:", e);
-      }
-    }
-
-    const inferenceText = [
-      masterText,
-      ...(hasPoll
-        ? pollOptions.map((opt) => (typeof opt === "string" ? opt : opt?.text || ""))
-        : []),
-    ]
-      .filter(Boolean)
-      .join(" ");
-
-    const resolvedCommunityId = communityId === undefined && !communityResult.communityId
-      ? await inferActivityCommunityId([...finalEntities, finalContentRef].filter(Boolean), {
-          tags: normalizedTags,
-          text: inferenceText,
-          docType: "post",
-        })
-      : communityResult.communityId;
-
     let quotedPost = null;
     let quotedParentUserId = null;
     if (quotedPostId && mongoose.Types.ObjectId.isValid(quotedPostId)) {
@@ -361,7 +235,8 @@ export async function POST(req) {
       images: normalizedImages,
       contentRef: finalContentRef || null,
       entities: finalEntities,
-      ...(resolvedCommunityId ? { communityId: resolvedCommunityId } : {}),
+      topicPageId: taxonomy.topicPageId,
+      communityId: taxonomy.communityId,
       hasPoll: !!hasPoll,
       pollOptions: hasPoll
         ? pollOptions.map((opt) => ({
@@ -376,7 +251,6 @@ export async function POST(req) {
             voteCount: 0,
           }))
         : [],
-      tags: normalizedTags,
       isPublic: !!isPublic,
       ogMeta,
       ...(quotedPost ? { quotedPost } : {}),
@@ -480,6 +354,7 @@ export async function POST(req) {
     return NextResponse.json({
       id: String(post._id),
       communityId: post.communityId ? String(post.communityId) : null,
+      topicPageId: post.topicPageId ? String(post.topicPageId) : null,
       pollOptions: post.pollOptions.map((option) => ({
         _id: String(option._id),
         text: option.text,

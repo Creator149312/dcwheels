@@ -11,7 +11,7 @@ import { createImmutableGlobalSlug, getListUrl } from "@utils/UrlHandler";
 import { fetchAllAnimeCharacters, fetchWithTimeout } from "@lib/topicPage";
 import { slugify } from "@lib/slug";
 import OpenAI from "openai";
-import { inferActivityCommunityId, resolveActivityCommunityId } from "@lib/activityCommunity";
+import { resolveActivityTaxonomy } from "@lib/activityTaxonomy";
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -307,11 +307,13 @@ export async function POST(req) {
       isPublic = true,
       listName,       // optional custom title override
       communityId,
+      topicPageId,
+      relatedTopics,
     } = body;
 
-    const communityResult = await resolveActivityCommunityId(communityId);
-    if (communityResult.error) {
-      return NextResponse.json({ error: communityResult.error }, { status: 400 });
+    const taxonomy = await resolveActivityTaxonomy({ topicPageId, communityId });
+    if (taxonomy.error) {
+      return NextResponse.json({ error: taxonomy.error }, { status: 400 });
     }
 
     if (!animeId || Number.isNaN(Number(animeId))) {
@@ -399,28 +401,25 @@ export async function POST(req) {
     // Create the list with a global slug
     const idForSlug = new mongoose.Types.ObjectId().toString();
     const slug = await createImmutableGlobalSlug({ title: baseName, id: idForSlug });
-    const resolvedCommunityId = communityId === undefined && !communityResult.communityId
-      ? await inferActivityCommunityId([
-          { type: "anime", relatedId: animeId, slug: animeSlug },
-          ...items.map((item) => ({
-            type: item.entityType,
-            relatedId: item.entityId,
-            slug: item.slug,
-          })),
-        ])
-      : communityResult.communityId;
-
     const newList = await UnifiedList.create({
       _id: idForSlug,
       userId,
       name: baseName,
       description,
-      tags: ["anime", "characters", slugify(animeName || "")].filter(Boolean),
       items,
       isPublic: typeof isPublic === "boolean" ? isPublic : true,
       slug,
       format: listFormat,
-      ...(resolvedCommunityId ? { communityId: resolvedCommunityId } : {}),
+      topicPageId: taxonomy.topicPageId,
+      communityId: taxonomy.communityId,
+      relatedTopics: Array.isArray(relatedTopics)
+        ? relatedTopics.filter((topic) =>
+            topic &&
+            ["anime", "movie", "game", "character", "custom"].includes(topic.type) &&
+            typeof topic.id === "string" &&
+            topic.id.trim()
+          ).map((topic) => ({ type: topic.type, id: topic.id.trim() }))
+        : [],
     });
 
     const formatted = {
@@ -428,7 +427,9 @@ export async function POST(req) {
       name: newList.name,
       slug: newList.slug,
       description: newList.description,
-      tags: newList.tags,
+      topicPageId: newList.topicPageId ? String(newList.topicPageId) : null,
+      communityId: newList.communityId ? String(newList.communityId) : null,
+      relatedTopics: newList.relatedTopics || [],
       createdAt: newList.createdAt,
       updatedAt: newList.updatedAt,
       isPublic: newList.isPublic ?? true,

@@ -123,7 +123,6 @@ export async function POST(req) {
       relatedTopics: [],
       createdBy: session.user.email,
       ...(userId ? { userId } : {}),
-      tags: jsonData.tags || [],
     });
 
     await wheel.save();

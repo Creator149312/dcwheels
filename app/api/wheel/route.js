@@ -10,9 +10,7 @@ import { createImmutableGlobalSlug } from "@utils/UrlHandler";
 import { syncWheelIndexedState } from "@lib/wheelIndexGate";
 import { validateContentSafety, validateWheelSegmentsSafety } from "@lib/contentSafety";
 import { calculateDiffRatio } from "@lib/contentDiff";
-import TopicPage from "@models/topicpage";
-import { normalizeTag } from "@lib/slug";
-import { inferActivityCommunityId, resolveActivityCommunityId } from "@lib/activityCommunity";
+import { resolveActivityTaxonomy } from "@lib/activityTaxonomy";
 
 // Strip base64 images from segment data before persisting to DB.
 // Blob URLs (https://...) are kept; data:image/... strings are removed.
@@ -46,7 +44,7 @@ export async function POST(request) {
       return NextResponse.json({ error: "Invalid session: missing user id" }, { status: 401 });
     }
 
-    const { title, description, data, wheelData, relatedTopics, tags, type, forkedFromWheelId, communityId } =
+    const { title, description, data, wheelData, relatedTopics, type, forkedFromWheelId, topicPageId, communityId } =
       await request.json();
     let vlt = validateWheelTitle(title);
     let vld = validateListDescription(description);
@@ -63,7 +61,6 @@ export async function POST(request) {
     const safetyCheck = validateContentSafety([
       title,
       description,
-      ...(Array.isArray(tags) ? tags : []),
     ]);
     if (!safetyCheck.isSafe) {
       return NextResponse.json({ error: safetyCheck.error }, { status: 400 });
@@ -76,9 +73,9 @@ export async function POST(request) {
 
     if (error.length === 0) {
       await connectMongoDB();
-      const communityResult = await resolveActivityCommunityId(communityId);
-      if (communityResult.error) {
-        return NextResponse.json({ error: communityResult.error }, { status: 400 });
+      const taxonomy = await resolveActivityTaxonomy({ topicPageId, communityId });
+      if (taxonomy.error) {
+        return NextResponse.json({ error: taxonomy.error }, { status: 400 });
       }
 
       try {
@@ -105,52 +102,6 @@ export async function POST(request) {
           }
         }
 
-        // Inherit TopicPage canonical slug and top tags when created from a Topic Page (relatedTopics)
-        const normalizedWheelTags = Array.isArray(tags)
-          ? tags
-              .map((t) => (typeof t === "string" ? normalizeTag(t) : t))
-              .filter(Boolean)
-          : [];
-
-        if (Array.isArray(relatedTopics) && relatedTopics.length > 0) {
-          try {
-            const firstTopic = relatedTopics[0];
-            if (firstTopic?.type && firstTopic?.id) {
-              const matchedTopic = await TopicPage.findOne({
-                type: firstTopic.type,
-                relatedId: firstTopic.id,
-              })
-                .select("slug tags")
-                .lean();
-
-              if (matchedTopic) {
-                if (matchedTopic.slug) {
-                  const s = normalizeTag(matchedTopic.slug);
-                  if (s && !normalizedWheelTags.includes(s)) normalizedWheelTags.push(s);
-                }
-                if (Array.isArray(matchedTopic.tags)) {
-                  for (const t of matchedTopic.tags.slice(0, 4)) {
-                    const norm = normalizeTag(t);
-                    if (norm && !normalizedWheelTags.includes(norm)) {
-                      normalizedWheelTags.push(norm);
-                    }
-                  }
-                }
-              }
-            }
-          } catch (e) {
-            console.warn("Inheriting wheel TopicPage tags failed:", e);
-          }
-        }
-
-        const resolvedCommunityId = communityId === undefined && !communityResult.communityId
-          ? await inferActivityCommunityId(relatedTopics, {
-              tags: normalizedWheelTags,
-              text: [title, description].filter(Boolean).join(" "),
-              docType: "wheel",
-            })
-          : communityResult.communityId;
-
         const creationData = await Wheel.create({
           _id: idForSlug,
           title,
@@ -163,12 +114,9 @@ export async function POST(request) {
           wheelData,
           ...(type && ["basic", "quiz"].includes(type) ? { wheelType: type } : {}),
           relatedTopics: Array.isArray(relatedTopics) ? relatedTopics : [],
-          ...(resolvedCommunityId ? { communityId: resolvedCommunityId } : {}),
+          topicPageId: taxonomy.topicPageId,
+          communityId: taxonomy.communityId,
           ...(forkedFromData ? { forkedFrom: forkedFromData, diffRatio } : {}),
-          // Tags are lowercased + trimmed by the schema setter; we still
-          // filter out non-strings and empties here as a defensive layer
-          // against malformed client payloads.
-          tags: normalizedWheelTags,
         });
 
         // Evaluate and sync wheel indexed state
@@ -183,6 +131,8 @@ export async function POST(request) {
           message: "Wheel Created Successfully",
           creationID: creationData._id,
           slug: creationData.slug,
+          topicPageId: creationData.topicPageId ? String(creationData.topicPageId) : null,
+          communityId: creationData.communityId ? String(creationData.communityId) : null,
         });
       } catch (e) {
         // Duplicate title for the same creator → friendly 409 instead of 500.

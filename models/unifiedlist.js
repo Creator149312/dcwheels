@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { evaluateListQuality } from "../lib/listIndexGate.js";
 import { calculateHotScore } from "../lib/hotScore.js";
+import { isListDiscoverable } from "../lib/discoverability.js";
 
 const { Schema, models } = mongoose;
 
@@ -75,6 +76,7 @@ const ListSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     communityId: { type: Schema.Types.ObjectId, ref: "Community", default: null },
+    topicPageId: { type: Schema.Types.ObjectId, ref: "TopicPage", default: null },
     excludedFromCommunityIds: {
       type: [{ type: Schema.Types.ObjectId, ref: "Community" }],
       default: [],
@@ -101,14 +103,7 @@ const ListSchema = new Schema(
       type: [String],
       default: [],
       index: true,
-      set: (tags) => {
-        const { normalizeTag } = require("@lib/slug");
-        return Array.isArray(tags)
-          ? tags
-              .map((t) => (typeof t === "string" ? normalizeTag(t) : t))
-              .filter(Boolean)
-          : tags;
-      },
+      immutable: true,
     },
 
     items: {
@@ -189,6 +184,7 @@ const ListSchema = new Schema(
       index: true,
     },
     indexed: { type: Boolean, default: false, index: true },
+    isDiscoverable: { type: Boolean, default: false },
 
     hotScore: {
       type: Number,
@@ -219,7 +215,19 @@ ListSchema.index(
 ListSchema.index({ tags: 1 });
 ListSchema.index({ "relatedTopics.type": 1, "relatedTopics.id": 1 });
 ListSchema.index(
-  { communityId: 1, isPublic: 1, hotScore: -1, _id: -1 },
+  { isDiscoverable: 1, hotScore: -1, _id: -1 },
+  { partialFilterExpression: { isDeleted: false, isPublic: true } }
+);
+ListSchema.index(
+  { communityId: 1, isDiscoverable: 1, hotScore: -1, _id: -1 },
+  { partialFilterExpression: { isDeleted: false, isPublic: true } }
+);
+ListSchema.index(
+  { topicPageId: 1, isDiscoverable: 1, hotScore: -1, _id: -1 },
+  { partialFilterExpression: { isDeleted: false, isPublic: true } }
+);
+ListSchema.index(
+  { "items.entityType": 1, "items.entityId": 1, isDiscoverable: 1, hotScore: -1, _id: -1 },
   { partialFilterExpression: { isDeleted: false, isPublic: true } }
 );
 ListSchema.index(
@@ -248,6 +256,14 @@ ListSchema.index(
  * 1. isSystem: false (don't index auto-generated library lists)
  * 2. isPublic: true
  */
+ListSchema.pre("validate", function () {
+  this.isDiscoverable = isListDiscoverable(this);
+  if (this.communityId != null && this.topicPageId != null) {
+    this.invalidate("communityId", "Choose either a Topic Page or a Community, not both.");
+  }
+  if (this.isNew) this.tags = [];
+});
+
 ListSchema.pre("save", async function (next) {
   // 1. Auto-index evaluation: set indexed based on content & engagement quality
   try {

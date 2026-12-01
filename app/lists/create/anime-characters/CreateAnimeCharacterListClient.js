@@ -4,7 +4,7 @@ import { useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
-import CommunitySelector from "@components/CommunitySelector";
+import AboutTopicPicker from "@components/AboutTopicPicker";
 import {
   ArrowLeft,
   Loader2,
@@ -27,6 +27,7 @@ export default function CreateAnimeCharacterListClient() {
   const [listName, setListName] = useState("");
   const [isPublic, setIsPublic] = useState(true);
   const [communityId, setCommunityId] = useState(null);
+  const [selectedEntities, setSelectedEntities] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -85,6 +86,12 @@ export default function CreateAnimeCharacterListClient() {
           animeSlug: selectedAnime.slug,
           isPublic,
           communityId,
+          topicPageId: communityId
+            ? null
+            : selectedEntities.find((entity) => entity?.topicPageId)?.topicPageId || null,
+          relatedTopics: selectedEntities
+            .filter((entity) => entity?.type && entity?.externalId)
+            .map((entity) => ({ type: entity.type, id: String(entity.externalId) })),
           listName: listName.trim() || undefined,
         }),
       });
@@ -264,10 +271,11 @@ export default function CreateAnimeCharacterListClient() {
             </p>
           </div>
 
-          <CommunitySelector
-            id="anime-list-community"
-            value={communityId}
-            onChange={setCommunityId}
+          <AboutTopicPicker
+            entities={selectedEntities}
+            onEntitiesChange={setSelectedEntities}
+            communityId={communityId}
+            onCommunityChange={setCommunityId}
             disabled={loading}
           />
 

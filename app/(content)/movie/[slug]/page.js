@@ -68,8 +68,9 @@ export default async function MoviePage({ params }) {
   const feedPromise = getFeedItemsSafe({ 
     type: "movie", 
     externalId: String(relatedId),
+    topicPageId: String(pageDoc._id),
     limit: 9,
-    docType: "post,wheel"
+    docType: "post,wheel,list"
   });
 
   return (

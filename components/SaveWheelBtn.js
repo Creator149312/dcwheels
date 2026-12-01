@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useContext, useCallback, useEffect, useRef } from "react";
+import { useState, useContext, useEffect, useRef } from "react";
 import { useSession } from "next-auth/react";
 import { SegmentsContext } from "@app/SegmentsContext";
 import { Button } from "@/components/ui/button";
@@ -28,29 +28,23 @@ function useUrlTopic() {
     const params = new URLSearchParams(window.location.search);
     const type = params.get("type") || params.get("cr_type");
     const id = params.get("id") || params.get("cr_id");
-    const tag = params.get("tag");
-
+    const topicPageId = params.get("cr_topic_page_id");
     if (
       type &&
       id &&
       ["anime", "movie", "game", "character", "custom"].includes(type)
     ) {
-      setTopic({ type, id });
-    } else if (tag) {
-      // Fallback for generic tags if no cr_id is present
-      setTopic({ type: "custom", id: tag });
+      setTopic({
+        type,
+        id,
+        topicPageId,
+        slug: params.get("cr_slug") || "",
+        title: params.get("cr_title") || id,
+      });
     }
   }, []);
   return topic;
 }
-
-const TOPIC_TAG_MAP = {
-  anime: ["anime", "manga", "otaku"],
-  movie: ["movie", "cinema", "films"],
-  game: ["gaming", "video games", "arcade"],
-  character: ["cosplay", "fictional character"],
-  custom: ["custom list", "personalized"],
-};
 
 export default function SaveWheelBtn({ segmentsData }) {
   const [title, setTitle] = useState("");
@@ -62,19 +56,31 @@ export default function SaveWheelBtn({ segmentsData }) {
 
   const [showDataDialog, setShowDataDialog] = useState(false);
   const [selectedWheel, setSelectedWheel] = useState(null);
-  const [selectedTags, setSelectedTags] = useState([]);
   const [selectedEntities, setSelectedEntities] = useState([]);
   const [communityId, setCommunityId] = useState(undefined);
   const [showUpdateDropdown, setShowUpdateDropdown] = useState(false);
   const urlTopic = useUrlTopic();
   const defaultsAppliedRef = useRef(false);
+  const urlTopicAppliedRef = useRef(false);
 
   // Pre-fill community from ?community=slug-or-id when present
+  useEffect(() => {
+    if (!urlTopic || urlTopicAppliedRef.current) return;
+    urlTopicAppliedRef.current = true;
+    setSelectedEntities([{
+      type: urlTopic.type,
+      topicPageId: urlTopic.topicPageId || "",
+      externalId: urlTopic.id,
+      slug: urlTopic.slug || "",
+      title: urlTopic.title || urlTopic.id,
+    }]);
+  }, [urlTopic]);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const commParam = params.get("community");
-    if (!commParam) return;
+    if (!commParam || params.get("cr_topic_page_id")) return;
     resolveCommunityByParam(commParam).then((comm) => {
       if (comm?.id) {
         setCommunityId((prev) => prev || comm.id);
@@ -103,9 +109,6 @@ export default function SaveWheelBtn({ segmentsData }) {
     }
   }, [showDataDialog]);
 
-  // Suggested tags based on topic
-  const suggestedTags = urlTopic ? TOPIC_TAG_MAP[urlTopic.type] || [] : [];
-
   const {
     savedWheels,
     fetchSavedWheels,
@@ -115,8 +118,6 @@ export default function SaveWheelBtn({ segmentsData }) {
     error,
     setError,
   } = useSaveWheel({ createdBy, segData, wheelData, wheelType });
-
-  const handleTagsChange = useCallback((t) => setSelectedTags(t), []);
 
   // If the user opted to overwrite an existing wheel, fetch their wheels.
   // Refetch when the dropdown is enabled or when they are in update mode and email becomes available.
@@ -153,7 +154,9 @@ export default function SaveWheelBtn({ segmentsData }) {
       description,
       selectedWheel,
       selectedTopics: mergedTopics,
-      selectedTags,
+      topicPageId: communityId
+        ? null
+        : selectedEntities.find((entity) => entity?.topicPageId)?.topicPageId || null,
       communityId,
       e,
     });
@@ -167,12 +170,45 @@ export default function SaveWheelBtn({ segmentsData }) {
     setSelectedWheel(wheel);
     setTitle(wheel ? wheel.title : "New Wheel");
     setDescription(wheel ? wheel.description : "This is my new wheel");
-    setSelectedTags(
-      wheel && Array.isArray(wheel.tags) ? [...wheel.tags] : []
-    );
     setCommunityId(
       wheel ? (wheel.communityId ? String(wheel.communityId) : null) : undefined
     );
+    if (wheel) {
+      const topics = (Array.isArray(wheel.relatedTopics) ? wheel.relatedTopics : [])
+        .map((topic) => ({
+          ...topic,
+          externalId: String(topic.externalId || topic.id || ""),
+          title: topic.title || topic.slug || String(topic.id || ""),
+        }));
+      if (wheel.topicPage?._id) {
+        const pageEntity = {
+          type: wheel.topicPage.type,
+          topicPageId: String(wheel.topicPage._id),
+          externalId: String(wheel.topicPage.relatedId || wheel.topicPage._id),
+          slug: wheel.topicPage.slug || "",
+          title: wheel.topicPage.title || wheel.topicPage.slug || "Topic Page",
+          image: wheel.topicPage.cover || null,
+        };
+        const matchingTopic = topics.find(
+          (topic) =>
+            String(topic.externalId) === pageEntity.externalId ||
+            (topic.slug && topic.slug === pageEntity.slug)
+        );
+        setSelectedEntities(
+          matchingTopic
+            ? topics.map((topic) =>
+                topic === matchingTopic
+                  ? { ...topic, topicPageId: pageEntity.topicPageId, ...pageEntity }
+                  : topic
+              )
+            : [pageEntity, ...topics]
+        );
+      } else {
+        setSelectedEntities(topics);
+      }
+    } else {
+      setSelectedEntities([]);
+    }
     setError(null);
   };
 
@@ -225,7 +261,6 @@ export default function SaveWheelBtn({ segmentsData }) {
                       setSelectedWheel(null);
                       setTitle("New Wheel");
                       setDescription("This is my new wheel");
-                      setSelectedTags([]);
                       setCommunityId(undefined);
                     }}
                     className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
@@ -331,6 +366,11 @@ export default function SaveWheelBtn({ segmentsData }) {
                 className="min-h-[100px] w-full resize-none pb-6"
                 onChange={(e) => setDescription(e.target.value)}
               />
+              {segData.length < 4 && (
+                <p className="text-xs text-muted-foreground">
+                  Add {4 - segData.length} more segment{4 - segData.length === 1 ? "" : "s"} for discovery feeds.
+                </p>
+              )}
             </div>
 
             <AboutTopicPicker
@@ -338,11 +378,7 @@ export default function SaveWheelBtn({ segmentsData }) {
               onEntitiesChange={setSelectedEntities}
               communityId={communityId}
               onCommunityChange={(id) => setCommunityId(id)}
-              tags={selectedTags}
-              onTagsChange={handleTagsChange}
-              suggestedTags={suggestedTags}
               suggestionText={[title, description].filter(Boolean).join(" ")}
-              suggestionTags={selectedTags}
               disabled={isSaving}
             />
 

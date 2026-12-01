@@ -9,6 +9,7 @@ import Follow from "../../models/follow.js";
 import QuizCompletion from "../../models/quizCompletion.js";
 import WheelAnalytics from "../../models/wheelAnalytics.js";
 import { feedCache } from "../../lib/feedCache.js";
+import { resolveActivityTaxonomy } from "../../lib/activityTaxonomy.js";
 import {
   buildCommunityActivityMatchers,
   computeSubjectOverlaps,
@@ -82,10 +83,76 @@ test("activity community associations are optional by default", () => {
   assert.equal(new Post().communityId, null);
   assert.equal(new Wheel().communityId, null);
   assert.equal(new UnifiedList().communityId, null);
+  assert.equal(new Post().topicPageId, null);
+  assert.equal(new Wheel().topicPageId, null);
+  assert.equal(new UnifiedList().topicPageId, null);
+  assert.equal(Post.schema.path("topicPageId").options.ref, "TopicPage");
+  assert.equal(Wheel.schema.path("topicPageId").options.ref, "TopicPage");
+  assert.equal(UnifiedList.schema.path("topicPageId").options.ref, "TopicPage");
   assert.deepEqual(new Post().excludedFromCommunityIds, []);
   assert.deepEqual(new Wheel().excludedFromCommunityIds, []);
   assert.deepEqual(new UnifiedList().excludedFromCommunityIds, []);
   assert.deepEqual(new UnifiedList().relatedTopics, []);
+});
+
+test("activity taxonomy accepts only one optional destination", async () => {
+  assert.deepEqual(await resolveActivityTaxonomy({}), {
+    topicPageId: null,
+    communityId: null,
+  });
+  assert.deepEqual(await resolveActivityTaxonomy({ topicPageId: null, communityId: "" }), {
+    topicPageId: null,
+    communityId: null,
+  });
+
+  assert.deepEqual(
+    await resolveActivityTaxonomy({
+      topicPageId: "not-an-object-id",
+      communityId: "not-an-object-id",
+    }),
+    { error: "Choose either a Topic Page or a Community, not both." }
+  );
+  assert.deepEqual(
+    await resolveActivityTaxonomy({ topicPageId: "not-an-object-id" }),
+    { error: "Select a valid Topic Page." }
+  );
+  assert.deepEqual(
+    await resolveActivityTaxonomy({ communityId: "not-an-object-id" }),
+    { error: "Select a valid community." }
+  );
+});
+
+test("activity models reject records with both taxonomy destinations", async () => {
+  const destinations = {
+    communityId: new Community()._id,
+    topicPageId: new Post()._id,
+  };
+  const examples = [
+    [Post, { userId: new Community()._id, content: "A valid post" }],
+    [Wheel, { userId: new Community()._id, title: "A valid wheel", description: "A valid description" }],
+    [UnifiedList, { userId: new Community()._id, name: "A valid list" }],
+  ];
+
+  for (const [Model, requiredFields] of examples) {
+    const activity = new Model({ ...requiredFields, ...destinations });
+    await assert.rejects(activity.validate(), /Choose either a Topic Page or a Community/);
+  }
+});
+
+test("activity tags remain readable but are immutable and omitted from new records", async () => {
+  const examples = [
+    [Post, { userId: new Community()._id, content: "A valid post" }],
+    [Wheel, { userId: new Community()._id, title: "A valid wheel", description: "A valid description" }],
+    [UnifiedList, { userId: new Community()._id, name: "A valid list" }],
+  ];
+
+  for (const [Model, requiredFields] of examples) {
+    assert.equal(Model.schema.path("tags").options.immutable, true);
+
+    const activity = new Model({ ...requiredFields, tags: ["legacy-tag"] });
+    await activity.validate();
+    assert.deepEqual(activity.tags, []);
+  }
 });
 
 test("community feeds use isolated cache keys without changing ordinary feed keys", () => {
@@ -205,16 +272,9 @@ test("resolveInferredCommunityId prefers primary active community and shared mul
   );
 });
 
-test("buildCommunityActivityMatchers aggregates direct communityId, typed subjects, and alias tags", () => {
+test("buildCommunityActivityMatchers uses scalar Community and linked Topic Page destinations", () => {
   const matchers = buildCommunityActivityMatchers({
     communityIds: ["comm-switch"],
-    communities: [
-      {
-        _id: "comm-switch",
-        slug: "nintendo-switch",
-        aliases: ["switch-games"],
-      },
-    ],
     subjectPages: [
       { _id: "topic-obj-1", type: "game", relatedId: "3328", slug: "zelda-totk" },
     ],
@@ -225,42 +285,40 @@ test("buildCommunityActivityMatchers aggregates direct communityId, typed subjec
     { excludedFromCommunityIds: { $in: ["comm-switch"] } },
   ]);
   assert.deepEqual(matchers.postFilter.$or[0], { communityId: "comm-switch" });
+  assert.deepEqual(matchers.postFilter.$or[1], {
+    topicPageId: { $in: ["topic-obj-1"] },
+  });
+  const postLegacyClauses = matchers.postFilter.$or.slice(2);
+  const wheelLegacyClauses = matchers.wheelFilter.$or.slice(2);
+  const listLegacyClauses = matchers.listFilter.$or.slice(2);
+  for (const clause of [
+    ...postLegacyClauses,
+    ...wheelLegacyClauses,
+    ...listLegacyClauses,
+  ]) {
+    assert.deepEqual(clause.$and[0], {
+      communityId: null,
+      topicPageId: null,
+    });
+  }
   assert.ok(
-    matchers.postFilter.$or.some(
-      (clause) =>
-        clause["contentRef.type"] === "game" &&
-        clause["contentRef.externalId"]?.$in?.includes("3328") &&
-        clause["contentRef.externalId"]?.$in?.includes(3328)
+    postLegacyClauses.some((clause) =>
+      clause.$and[1]["contentRef.externalId"]?.$in?.includes(3328)
     )
   );
   assert.ok(
-    matchers.wheelFilter.$or.some(
-      (clause) =>
-        clause.relatedTopics?.$elemMatch?.type === "game" &&
-        clause.relatedTopics?.$elemMatch?.id?.$in?.includes("topic-obj-1")
+    wheelLegacyClauses.some((clause) =>
+      clause.$and[1].relatedTopics?.$elemMatch?.id?.$in?.includes("topic-obj-1")
     )
   );
   assert.ok(
-    matchers.listFilter.$or.some(
-      (clause) =>
-        clause.items?.$elemMatch?.entityType === "game" &&
-        clause.items?.$elemMatch?.entityId?.$in?.includes(3328)
+    listLegacyClauses.some((clause) =>
+      clause.$and[1].items?.$elemMatch?.entityId?.$in?.includes(3328)
     )
   );
-  assert.ok(
-    matchers.listFilter.$or.some(
-      (clause) => clause.relatedTopics?.$elemMatch?.type === "game" &&
-        clause.relatedTopics.$elemMatch.id.$in.includes("3328")
-    )
-  );
-  assert.ok(
-    matchers.postFilter.$or.some(
-      (clause) =>
-        Array.isArray(clause.tags?.$in) &&
-        clause.tags.$in.includes("nintendo-switch") &&
-        clause.tags.$in.includes("switch-games")
-    )
-  );
+  assert.ok(!matchers.postFilter.$or.some((clause) => clause.tags));
+  assert.ok(!matchers.wheelFilter.$or.some((clause) => clause.tags));
+  assert.ok(!matchers.listFilter.$or.some((clause) => clause.tags));
 });
 
 test("identity keys and subject overlap warnings guard against duplicates", () => {

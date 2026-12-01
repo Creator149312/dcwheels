@@ -21,10 +21,31 @@ export async function GET(request) {
   // Query indexed by userId
   const query = { userId: new mongoose.Types.ObjectId(userId) };
 
-  const lists = await Wheel.find(query)
-    .select("_id title slug description data createdAt wheelPreview tags communityId updatedAt")
+  const wheels = await Wheel.find(query)
+    .select("_id title slug description data createdAt wheelPreview tags topicPageId communityId relatedTopics updatedAt")
+    .populate("topicPageId", "type title slug cover relatedId")
     .sort({ updatedAt: -1 })
     .lean();
+
+  const lists = wheels.map((wheel) => {
+    const topicPage = wheel.topicPageId && typeof wheel.topicPageId === "object"
+      ? wheel.topicPageId
+      : null;
+    return {
+      ...wheel,
+      topicPageId: topicPage?._id ? String(topicPage._id) : wheel.topicPageId,
+      topicPage: topicPage
+        ? {
+            _id: String(topicPage._id),
+            type: topicPage.type,
+            title: topicPage.title,
+            slug: topicPage.slug,
+            cover: topicPage.cover || null,
+            relatedId: topicPage.relatedId,
+          }
+        : null,
+    };
+  });
 
   return NextResponse.json({ lists }, { status: 200 });
 }

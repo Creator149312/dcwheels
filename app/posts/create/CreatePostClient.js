@@ -7,7 +7,6 @@ import { Plus, X, Loader2, ImageIcon, BarChart2, Earth, Lock } from "lucide-reac
 import Link from "next/link";
 import { compressImage } from "@utils/imageCompression";
 import { getListUrl } from "@utils/UrlHandler";
-import { normalizeTag } from "@lib/slug";
 import { MAX_POST_IMAGES } from "@lib/postValidation";
 import Image from "next/image";
 import AboutTopicPicker, { resolveCommunityByParam } from "@components/AboutTopicPicker";
@@ -95,6 +94,7 @@ function CreatePostForm() {
   const initialTag = searchParams.get("tag");
   const cr_type = searchParams.get("cr_type");
   const cr_id = searchParams.get("cr_id");
+  const cr_topic_page_id = searchParams.get("cr_topic_page_id");
   const cr_slug = searchParams.get("cr_slug");
   const cr_title = searchParams.get("cr_title");
   const cr_image = searchParams.get("cr_image");
@@ -140,7 +140,6 @@ function CreatePostForm() {
       }
     });
   }, [communityParam, postId]);
-  const [explicitTags, setExplicitTags] = useState([]);
   const [pollImagePreviews, setPollImagePreviews] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -153,6 +152,7 @@ function CreatePostForm() {
     if (cr_id || cr_slug || cr_title) {
       list.push({
         type: cr_type || "anime",
+        topicPageId: cr_topic_page_id || "",
         externalId: cr_id ? String(cr_id) : "",
         slug: cr_slug || "",
         title: wheelShareTitle || cr_title || "",
@@ -175,9 +175,6 @@ function CreatePostForm() {
   const [ogMeta, setOgMeta] = useState(null);
   const [ogLoading, setOgLoading] = useState(false);
 
-  const [tagQuery, setTagQuery] = useState("");
-  const [tagSuggestions, setTagSuggestions] = useState([]);
-  const [tagTrayVisible, setTagTrayVisible] = useState(false);
   const textareaRef = useRef(null);
 
   // Minimalist Link detection for Wheels/Lists
@@ -283,13 +280,18 @@ function CreatePostForm() {
             const isPub = post.isPublic !== false;
             setIsPublic(isPub);
             setWasOriginallyPublic(isPub);
-            if (Array.isArray(post.tags)) {
-              setExplicitTags(post.tags);
-            }
             if (Array.isArray(post.entities) && post.entities.length > 0) {
-              setEntities(post.entities);
+              setEntities(post.entities.map((entity, index) => ({
+                ...entity,
+                ...(index === 0 && post.topicPageId
+                  ? { topicPageId: String(post.topicPageId) }
+                  : {}),
+              })));
             } else if (post.contentRef) {
-              setEntities([post.contentRef]);
+              setEntities([{
+                ...post.contentRef,
+                ...(post.topicPageId ? { topicPageId: String(post.topicPageId) } : {}),
+              }]);
             }
             setOgMeta(post.ogMeta || null);
           } else {
@@ -305,41 +307,6 @@ function CreatePostForm() {
       setInitialLoadDone(true);
     }
   }, [postId, initialLoadDone]);
-
-  useEffect(() => {
-    if (!tagQuery) {
-      setTagSuggestions([]);
-      setTagTrayVisible(false);
-      return;
-    }
-
-    const timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/tags/autocomplete?q=${encodeURIComponent(tagQuery)}`);
-        if (res.ok) {
-          const data = await res.json();
-          setTagSuggestions(data.tags || []);
-          setTagTrayVisible(data.tags?.length > 0);
-        }
-      } catch (err) {
-        console.error("Tag fetch error:", err);
-      }
-    }, 200);
-
-    return () => clearTimeout(timer);
-  }, [tagQuery]);
-
-  const insertTag = (tagName) => {
-    const cursorPosition = textareaRef.current?.selectionStart || text.length;
-    const textBefore = text.slice(0, cursorPosition);
-    const textAfter = text.slice(cursorPosition);
-
-    const newTextBefore = textBefore.replace(/#(\w+)$/, `#${tagName} `);
-    setText(newTextBefore + textAfter);
-    setTagTrayVisible(false);
-    setTagSuggestions([]);
-    textareaRef.current?.focus();
-  };
 
   useEffect(() => {
     if (imagePreview || hasPoll) {
@@ -466,9 +433,7 @@ function CreatePostForm() {
     if (draft && !text) {
       setText(draft);
     } else if (initialTag && !draft && !cr_id && !cr_slug) {
-      // If NOT attached to a concrete TopicPage, pre-fill tag as fallback;
-      // when cr_id / cr_slug is present, DestinationSelector already displays the topic badge
-      // and the backend automatically inherits parent tags, giving the user a clean slate.
+      // Preserve the originating tag as ordinary text only when no TopicPage is attached.
       setText(` #${initialTag.toLowerCase().replace(/\s+/g, "") } `);
     }
 
@@ -697,16 +662,6 @@ function CreatePostForm() {
       return;
     }
 
-    const extractedTags = [...explicitTags];
-    const tagRegex = /#([a-zA-Z0-9-_]+)/g;
-    let match;
-    while ((match = tagRegex.exec(rawText)) !== null) {
-      const matchedTag = normalizeTag(match[1]);
-      if (matchedTag && !extractedTags.includes(matchedTag)) {
-        extractedTags.push(matchedTag);
-      }
-    }
-
     if (hasPoll) {
       const activeOptions = pollOptions.filter((o) => o.text?.trim());
       if (activeOptions.length < 2) {
@@ -819,8 +774,10 @@ function CreatePostForm() {
                 voteCount: 0,
               }))
           : [],
-        tags: extractedTags,
         isPublic,
+        topicPageId: communityId
+          ? null
+          : finalEntities.find((entity) => entity?.topicPageId)?.topicPageId || null,
         communityId,
         ogMeta: finalPostImages.length === 0 && !hasPoll && !isInternal ? ogMeta : null,
         ...(!postId && (quotedPost?._id || quotedPost?.postId)
@@ -858,24 +815,6 @@ function CreatePostForm() {
       }
     }
   };
-
-  const suggestionText = useMemo(
-    () =>
-      [text, ...(hasPoll ? pollOptions.map((o) => o?.text || "") : [])]
-        .filter(Boolean)
-        .join(" "),
-    [text, hasPoll, pollOptions]
-  );
-
-  const suggestionTags = useMemo(
-    () => [
-      ...explicitTags,
-      ...Array.from(text.matchAll(/#([a-zA-Z0-9-_]+)/g), (m) =>
-        normalizeTag(m[1])
-      ).filter(Boolean),
-    ],
-    [explicitTags, text]
-  );
 
   if (status === "loading") {
     return (
@@ -948,12 +887,7 @@ function CreatePostForm() {
                     onEntitiesChange={setEntities}
                     communityId={communityId}
                     onCommunityChange={setCommunityId}
-                    suggestionText={suggestionText}
-                    suggestionTags={suggestionTags}
                     locked={Boolean(cr_id && cr_type && cr_type !== "wheel")}
-                    onAddTagFallback={(tag) => {
-                      setText((prev) => `${prev.trim()} #${tag} `);
-                    }}
                     disabled={loading}
                   />
                 </div>
@@ -976,14 +910,6 @@ function CreatePostForm() {
                   e.target.style.height = 'auto';
                   e.target.style.height = (e.target.scrollHeight) + 'px';
 
-                  const cursor = e.target.selectionStart;
-                  const before = val.slice(0, cursor);
-                  const lastHash = before.match(/#(\w+)$/);
-                  if (lastHash) {
-                    setTagQuery(lastHash[1]);
-                  } else {
-                    setTagQuery("");
-                  }
                 }}
                 placeholder="What's on your mind? Ask a question or start a VS..."
                 maxLength={600}
@@ -991,21 +917,10 @@ function CreatePostForm() {
                 className="w-full text-base sm:text-lg placeholder:text-muted-foreground/60 bg-transparent border-none focus:outline-none focus:ring-0 resize-none overflow-hidden text-foreground leading-relaxed transition-all"
                 style={{ minHeight: "120px" }}
               />
-
-              {tagTrayVisible && (
-                <div className="flex gap-2 overflow-x-auto my-2 pb-1 scrollbar-hide">
-                  {tagSuggestions.map((tag) => (
-                    <button
-                      key={tag.name}
-                      type="button"
-                      onClick={() => insertTag(tag.name)}
-                      className="shrink-0 px-3 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-xs font-bold text-primary hover:bg-primary/20 transition"
-                    >
-                      #{tag.name}
-                      {tag.count > 0 && <span className="ml-1 opacity-50 font-normal">{tag.count}</span>}
-                    </button>
-                  ))}
-                </div>
+              {!hasPoll && postImages.length === 0 && text.trim().length < 15 && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Add a little more detail, an image, or a poll to qualify for discovery feeds.
+                </p>
               )}
 
               <div className="space-y-4 mt-2 empty:hidden">

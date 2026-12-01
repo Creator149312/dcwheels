@@ -109,6 +109,7 @@ export default async function TopicPageLayout({
             relatedPagesPromise={finalRelatedPagesPromise}
             type={type}
             relatedId={relatedId}
+            topicPageId={pageDoc._id}
             tag={tag}
             displayTitle={displayTitle}
             slug={pageDoc.slug}

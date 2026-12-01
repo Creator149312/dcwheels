@@ -16,23 +16,9 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { compressImage } from "@utils/imageCompression";
-import { normalizeTag } from "@lib/slug";
 import { MAX_POST_IMAGES } from "@lib/postValidation";
 import AboutTopicPicker from "@components/AboutTopicPicker";
 import CharProgressRing from "@components/CharProgressRing";
-
-function getInlineHashtags(text) {
-  const tags = new Set();
-  const tagRegex = /#([a-zA-Z0-9-_]+)/g;
-  let match;
-
-  while ((match = tagRegex.exec(text || "")) !== null) {
-    const normalized = normalizeTag(match[1]);
-    if (normalized) tags.add(normalized);
-  }
-
-  return tags;
-}
 
 export default function InlineQuickComposer({
   mode = "inline", // "inline" | "modal"
@@ -80,7 +66,6 @@ export default function InlineQuickComposer({
   const [selectedEntities, setSelectedEntities] = useState(() =>
     contentRef && !isSourceAttachmentRef ? [contentRef] : []
   );
-  const [selectedTags, setSelectedTags] = useState([]);
   const [isPublic, setIsPublic] = useState(true);
   const [wasOriginallyPublic, setWasOriginallyPublic] = useState(false);
   const [isLoadingEdit, setIsLoadingEdit] = useState(Boolean(postId));
@@ -233,18 +218,18 @@ export default function InlineQuickComposer({
         setSelectedCommunityId(post.communityId ? String(post.communityId) : undefined);
         setSelectedEntities(
           Array.isArray(post.entities) && post.entities.length > 0
-            ? post.entities
+            ? post.entities.map((entity, index) => ({
+                ...entity,
+                ...(index === 0 && post.topicPageId
+                  ? { topicPageId: String(post.topicPageId) }
+                  : {}),
+              }))
             : post.contentRef
-              ? [post.contentRef]
+              ? [{
+                  ...post.contentRef,
+                  ...(post.topicPageId ? { topicPageId: String(post.topicPageId) } : {}),
+                }]
               : []
-        );
-        const inlineHashtags = getInlineHashtags(post.content || "");
-        setSelectedTags(
-          (Array.isArray(post.tags) ? post.tags : []).filter(
-            (tag) =>
-              typeof tag === "string" &&
-              !inlineHashtags.has(normalizeTag(tag))
-          )
         );
         const savedImages = Array.isArray(post.images) && post.images.length > 0
           ? post.images
@@ -530,19 +515,6 @@ export default function InlineQuickComposer({
         }
       : undefined;
 
-    // Build tags: explicit custom topic first (so tags[0] is the primary topic),
-    // followed by defaultTag and any inline #hashtags typed in the body.
-    const tags = [...selectedTags];
-    const normDefault = defaultTag ? normalizeTag(defaultTag) : "";
-    if (normDefault && !tags.includes(normDefault)) {
-      tags.push(normDefault);
-    }
-    for (const hashtag of getInlineHashtags(trimmed)) {
-      if (!tags.includes(hashtag)) {
-        tags.push(hashtag);
-      }
-    }
-
     setIsSubmitting(true);
 
     // New posts are optimistic; edits stay open until the PATCH succeeds.
@@ -573,9 +545,13 @@ export default function InlineQuickComposer({
             authorHandle: session?.user?.username || null,
             authorImage: session?.user?.image || null,
             userId: session?.user?.id || null,
-            tags,
             contentRef: activeRef || null,
             entities: snapshotEntities,
+            topicPageId: snapshotCommunityId
+              ? null
+              : snapshotEntities.find((entity) => entity?.topicPageId)?.topicPageId ||
+                activeRef?.topicPageId ||
+                null,
             communityId: snapshotCommunityId || null,
             quotedPost: quotedPost || null,
             quotedContent: quotedContent || null,
@@ -642,9 +618,13 @@ export default function InlineQuickComposer({
         imageVariants: primaryImage?.imageVariants || null,
         hasPoll,
         pollOptions: hasPoll ? finalPollOptions : [],
-        tags,
         contentRef: activeRef,
         entities: snapshotEntities,
+        topicPageId: snapshotCommunityId
+          ? null
+          : snapshotEntities.find((entity) => entity?.topicPageId)?.topicPageId ||
+            activeRef?.topicPageId ||
+            null,
         communityId: snapshotCommunityId,
         ...(isEditing ? {} : {
           ...(quotedPostId ? { quotedPostId } : {}),
@@ -677,7 +657,6 @@ export default function InlineQuickComposer({
           imageVariants: primaryImage?.imageVariants || null,
           hasPoll,
           pollOptions: hasPoll ? finalPollOptions : [],
-          tags,
           contentRef: activeRef,
           entities: snapshotEntities,
           communityId: result.communityId ?? snapshotCommunityId ?? null,
@@ -744,24 +723,6 @@ export default function InlineQuickComposer({
     }
   };
 
-  const suggestionText = useMemo(
-    () =>
-      [text, ...(hasPoll ? pollOptions.map((o) => o?.text || "") : [])]
-        .filter(Boolean)
-        .join(" "),
-    [text, hasPoll, pollOptions]
-  );
-
-  const suggestionTags = useMemo(
-    () => [
-      ...(defaultTag ? [normalizeTag(defaultTag)] : []),
-      ...Array.from(text.matchAll(/#([a-zA-Z0-9-_]+)/g), (m) =>
-        normalizeTag(m[1])
-      ).filter(Boolean),
-    ],
-    [defaultTag, text]
-  );
-
   const avatarInitial = session?.user?.name
     ? session.user.name.charAt(0).toUpperCase()
     : "?";
@@ -814,15 +775,6 @@ export default function InlineQuickComposer({
                 {session?.user?.name || "New Post"}
               </span>
 
-              {defaultTag &&
-                selectedEntities.length === 0 &&
-                !selectedCommunityId &&
-                selectedTags.length === 0 && (
-                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold truncate">
-                    #{defaultTag}
-                  </span>
-                )}
-
               <div className="min-w-0 flex-1 basis-auto">
                 <AboutTopicPicker
                   compact
@@ -832,10 +784,6 @@ export default function InlineQuickComposer({
                   onEntitiesChange={setSelectedEntities}
                   communityId={selectedCommunityId}
                   onCommunityChange={setSelectedCommunityId}
-                  tags={selectedTags}
-                  onTagsChange={setSelectedTags}
-                  suggestionText={suggestionText}
-                  suggestionTags={suggestionTags}
                   locked={Boolean(contentRef?.externalId) && !isSourceAttachmentRef}
                   disabled={false}
                 />
@@ -876,6 +824,11 @@ export default function InlineQuickComposer({
               maxLength={600}
               className="w-full bg-transparent resize-none border-none outline-none text-sm sm:text-[15px] font-normal text-foreground placeholder:text-muted-foreground/60 leading-relaxed"
             />
+            {!hasPoll && postImages.length === 0 && text.trim().length < 15 && (
+              <p className="text-[11px] text-muted-foreground">
+                Add a little more detail, an image, or a poll to qualify for discovery feeds.
+              </p>
+            )}
 
         {postImages.length > 0 && (
           <div className="mt-2">

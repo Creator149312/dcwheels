@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { evaluateWheelQuality } from "../lib/wheelIndexGate.js";
 import { calculateHotScore } from "../lib/hotScore.js";
+import { isWheelDiscoverable } from "../lib/discoverability.js";
 const { Schema, models } = mongoose;
 
 /**
@@ -45,6 +46,11 @@ const wheelSchema = new Schema(
     communityId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Community',
+      default: null,
+    },
+    topicPageId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "TopicPage",
       default: null,
     },
     excludedFromCommunityIds: {
@@ -104,14 +110,7 @@ const wheelSchema = new Schema(
     tags: {
       type: [String],
       default: [],
-      set: (tags) => {
-        const { normalizeTag } = require("@lib/slug");
-        return Array.isArray(tags)
-          ? tags
-              .map((t) => (typeof t === "string" ? normalizeTag(t) : t))
-              .filter(Boolean)
-          : tags;
-      },
+      immutable: true,
     },
     //new field Added Related To
     //
@@ -170,6 +169,7 @@ const wheelSchema = new Schema(
     // SEO & Content fields from legacy Page model
     content: [{ type: Object, default: {} }],
     indexed: { type: Boolean, default: false },
+    isDiscoverable: { type: Boolean, default: false },
 
     lastEngagementAt: { type: Date, default: null },
     hotScore: {
@@ -217,7 +217,15 @@ wheelSchema.index({ userId: 1, isPublic: 1, createdAt: -1 });
 wheelSchema.index({ tags: 1, isPublic: 1, likeCount: -1 });
 
 wheelSchema.index(
-  { communityId: 1, isPublic: 1, hotScore: -1, _id: -1 },
+  { isDiscoverable: 1, hotScore: -1, _id: -1 },
+  { partialFilterExpression: { isDeleted: false, isPublic: true } }
+);
+wheelSchema.index(
+  { communityId: 1, isDiscoverable: 1, hotScore: -1, _id: -1 },
+  { partialFilterExpression: { isDeleted: false, isPublic: true } }
+);
+wheelSchema.index(
+  { topicPageId: 1, isDiscoverable: 1, hotScore: -1, _id: -1 },
   { partialFilterExpression: { isDeleted: false, isPublic: true } }
 );
 
@@ -242,6 +250,14 @@ wheelSchema.index(
  * 1. isPublic: true
  * 2. isDeleted: false
  */
+wheelSchema.pre("validate", function () {
+  this.isDiscoverable = isWheelDiscoverable(this);
+  if (this.communityId != null && this.topicPageId != null) {
+    this.invalidate("communityId", "Choose either a Topic Page or a Community, not both.");
+  }
+  if (this.isNew) this.tags = [];
+});
+
 wheelSchema.pre("save", async function (next) {
   // 1. Auto-index evaluation: set indexed based on content & engagement quality
   try {

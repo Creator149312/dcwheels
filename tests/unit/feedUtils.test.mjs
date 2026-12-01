@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildStandardFeed } from "../../utils/feedUtils.js";
+import {
+  buildOrderedFeed,
+  buildStandardFeed,
+  buildStageAwareFeed,
+} from "../../utils/feedUtils.js";
 
 function createFeedItems({ posts, lists, wheels }) {
   return [
@@ -58,4 +62,36 @@ test("keeps all available items when a feed type is sparse", () => {
 
   assert.equal(feed.length, items.length);
   assert.deepEqual(countTypes(feed), { post: 3, list: 1, wheel: 1 });
+});
+
+test("keeps Community-stage items after direct Topic Page items", () => {
+  const items = [
+    { _id: "direct-post", _docType: "post" },
+    { _id: "direct-wheel", _docType: "wheel" },
+    { _id: "community-post", _docType: "post", _feedStage: "community" },
+    { _id: "community-wheel", _docType: "wheel", _feedStage: "community" },
+  ];
+
+  const feed = buildStageAwareFeed(items, { adInterval: 100 });
+
+  assert.deepEqual(
+    feed.map((item) => item._id),
+    ["direct-post", "direct-wheel", "community-post", "community-wheel"]
+  );
+});
+
+test("preserves server ranking for filtered feeds while separating stages", () => {
+  const items = [
+    { _id: "direct-high", _docType: "post", hotScore: 100 },
+    { _id: "direct-low", _docType: "wheel", hotScore: 50 },
+    { _id: "community-top", _docType: "list", hotScore: 200, _feedStage: "community" },
+  ];
+
+  const feed = buildOrderedFeed(items, { adInterval: 100 });
+
+  assert.deepEqual(feed.map((item) => item._id), [
+    "direct-high",
+    "direct-low",
+    "community-top",
+  ]);
 });
