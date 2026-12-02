@@ -184,7 +184,7 @@ export default function TopicFeedCard({ topic }) {
                     {headerGenreTags.map((genre) => (
                       <Link
                         key={genre}
-                        href={`/tags/${encodeURIComponent(genre)}`}
+                        href={`/search?q=${encodeURIComponent(genre)}`}
                         className="text-[11px] font-semibold text-primary hover:underline capitalize"
                       >
                         #{String(genre).replace(/-/g, " ")}
@@ -290,7 +290,7 @@ export default function TopicFeedCard({ topic }) {
                   {extraGenreTags.map((tag) => (
                     <Link
                       key={tag}
-                      href={`/tags/${encodeURIComponent(tag)}`}
+                      href={`/search?q=${encodeURIComponent(tag)}`}
                       className="text-[11px] font-semibold text-primary hover:underline capitalize"
                     >
                       #{String(tag).replace(/-/g, " ")}

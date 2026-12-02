@@ -123,22 +123,22 @@ const nextConfig = {
       },
       {
         source: "/music",
-        destination: "/tags/music",
+        destination: "/search?q=music",
         permanent: false,
       },
       {
         source: "/sports",
-        destination: "/tags/sports",
+        destination: "/search?q=sports",
         permanent: false,
       },
       {
         source: "/travel",
-        destination: "/tags/travel",
+        destination: "/search?q=travel",
         permanent: false,
       },
       {
         source: "/food",
-        destination: "/tags/food",
+        destination: "/search?q=food",
         permanent: false,
       },
       {

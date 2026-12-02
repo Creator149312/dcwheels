@@ -6,11 +6,11 @@ export const metadata = {
 };
 
 const POPULAR_TAGS = [
-  { label: "Anime", href: "/tags/anime" },
-  { label: "Movies", href: "/tags/movies" },
-  { label: "Food", href: "/tags/food" },
-  { label: "Games", href: "/tags/games" },
-  { label: "Music", href: "/tags/music" },
+  { label: "Anime", href: "/search?q=anime" },
+  { label: "Movies", href: "/search?q=movies" },
+  { label: "Food", href: "/search?q=food" },
+  { label: "Games", href: "/search?q=games" },
+  { label: "Music", href: "/search?q=music" },
 ];
 
 export default function NotFound() {

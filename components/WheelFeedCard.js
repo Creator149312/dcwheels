@@ -98,7 +98,7 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
                 <>
                   <ChevronRight size={14} className="text-muted-foreground/50 shrink-0 -mx-0.5" />
                   <Link
-                    href={`/tags/${encodeURIComponent(primaryHeaderTag)}`}
+                    href={`/search?q=${encodeURIComponent(primaryHeaderTag)}`}
                     className="font-bold text-foreground/85 hover:text-primary hover:underline transition truncate max-w-[155px] sm:max-w-[220px]"
                     title={formatTopicTagLabel(primaryHeaderTag)}
                   >

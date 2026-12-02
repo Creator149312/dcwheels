@@ -130,7 +130,7 @@ export default function TagsCarousel() {
           {tags.map((tag, i) => (
             <Link
               key={`${tag.name}-${i}`}
-              href={`/tags/${tag.name}`}
+              href={`/search?q=${encodeURIComponent(tag.name)}`}
               className={`whitespace-nowrap px-3.5 md:px-4 py-1.5 text-xs sm:text-sm font-semibold rounded-full transition-all flex-shrink-0 ${getTagColor(tag.type)}`}
             >
               {tag.type === "seasonal" && "🔥 "}

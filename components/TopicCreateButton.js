@@ -10,6 +10,7 @@ import { Plus, X, BarChart2, Disc3, Loader2, ChevronLeft } from "lucide-react";
 export default function TopicCreateButton({ tag, tagDisplay, contentRef = null }) {
   const { data: session } = useSession();
   const router = useRouter();
+  const tagSearchUrl = `/search?q=${encodeURIComponent(String(tag || "").trim().replace(/^#/, ""))}`;
 
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState("choose"); // "choose" | "poll"
@@ -54,7 +55,7 @@ export default function TopicCreateButton({ tag, tagDisplay, contentRef = null }
     if (filled.length < 2) { setError("Add at least 2 options"); return; }
 
     if (!session?.user) {
-      router.push(`/login?callbackUrl=/tags/${tag}`);
+      router.push(`/login?callbackUrl=${encodeURIComponent(tagSearchUrl)}`);
       return;
     }
 
@@ -85,7 +86,7 @@ export default function TopicCreateButton({ tag, tagDisplay, contentRef = null }
       if (session?.user?.username) {
         router.push(`/u/${session.user.username}`);
       } else {
-        router.push(id ? `/posts/${id}` : `/tags/${tag}`);
+        router.push(id ? `/posts/${id}` : tagSearchUrl);
       }
     } catch (err) {
       setError(err.message);

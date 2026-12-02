@@ -94,7 +94,7 @@ export default function Description({
             {tags.map((tag) => (
               <a
                 key={tag}
-                href={`/tags/${encodeURIComponent(tag)}`}
+                href={`/search?q=${encodeURIComponent(tag)}`}
                 className="text-xs font-bold text-primary hover:underline transition-colors px-2.5 py-0.5 bg-primary/5 border border-primary/10 rounded-full"
                 onClick={(e) => e.stopPropagation()}
               >

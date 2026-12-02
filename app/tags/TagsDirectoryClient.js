@@ -64,7 +64,7 @@ export default function TagsDirectoryClient() {
               return (
                 <Fragment key={slug}>
                   <Link
-                    href={`/tags/${encodeURIComponent(slug)}`}
+                    href={`/search?q=${encodeURIComponent(slug)}`}
                     className="group relative flex items-center p-5 bg-card text-card-foreground rounded-3xl border border-border hover:border-primary/50 hover:shadow-xl hover:shadow-primary/5 transition-all duration-300"
                   >
                     <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center group-hover:bg-primary transition-colors duration-300 border border-border">

@@ -61,7 +61,7 @@ function renderContent(text) {
       return (
         <span key={i}>
           <Link
-            href={`/tags/${tagName.toLowerCase()}`}
+            href={`/search?q=${encodeURIComponent(tagName.toLowerCase())}`}
             className="text-primary font-semibold hover:underline"
             onClick={(e) => e.stopPropagation()}
           >
@@ -382,7 +382,7 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
                     className="text-muted-foreground/50 shrink-0 -mx-0.5"
                   />
                   <Link
-                    href={`/tags/${encodeURIComponent(primaryHeaderTag)}`}
+                    href={`/search?q=${encodeURIComponent(primaryHeaderTag)}`}
                     className="font-bold text-foreground/85 hover:text-primary hover:underline transition truncate max-w-[155px] sm:max-w-[220px]"
                     title={formatTopicTagLabel(primaryHeaderTag)}
                   >
