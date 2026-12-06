@@ -33,13 +33,6 @@ const OWNER_IDS = [
   "6a4916934e84a6766406ad8e",
 ];
 
-function normalizeTags(tags) {
-  if (!Array.isArray(tags) || tags.length === 0) {
-    return ["movies", "tmdb-verified"];
-  }
-  return tags.map((t) => normalizeTag(t)).filter(Boolean);
-}
-
 function readJsonData() {
   try {
     return JSON.parse(readFileSync(DATA_FILE, "utf-8"));
@@ -114,7 +107,6 @@ async function migrateList(list, ownerId, dryRun) {
       userId: ownerId,
       name: finalName,
       description: (list.description || "").slice(0, 300),
-      tags: normalizeTags(list.tags),
       items: listItems,
       isPublic: false,
       indexed: false,
@@ -127,7 +119,6 @@ async function migrateList(list, ownerId, dryRun) {
     userId: ownerId,
     name: finalName,
     description: (list.description || "").slice(0, 300),
-    tags: normalizeTags(list.tags),
     items: listItems,
     isPublic: false,
     indexed: false,

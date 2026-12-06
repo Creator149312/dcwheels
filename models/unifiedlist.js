@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { evaluateListQuality } from "../lib/listIndexGate.js";
 import { calculateHotScore } from "../lib/hotScore.js";
 import { isListDiscoverable } from "../lib/discoverability.js";
+import { freezeTagUpdate } from "../lib/tagWriteFreeze.js";
 
 const { Schema, models } = mongoose;
 
@@ -258,11 +259,14 @@ ListSchema.index(
  */
 ListSchema.pre("validate", function () {
   this.isDiscoverable = isListDiscoverable(this);
-  if (this.communityId != null && this.topicPageId != null) {
-    this.invalidate("communityId", "Choose either a Topic Page or a Community, not both.");
-  }
   if (this.isNew) this.tags = [];
 });
+
+for (const hook of ["updateOne", "updateMany", "findOneAndUpdate"]) {
+  ListSchema.pre(hook, function () {
+    this.setUpdate(freezeTagUpdate(this.getUpdate()));
+  });
+}
 
 ListSchema.pre("save", async function (next) {
   // 1. Auto-index evaluation: set indexed based on content & engagement quality
@@ -294,42 +298,11 @@ ListSchema.pre("save", async function (next) {
 });
 
 ListSchema.post("save", async function () {
-  try {
-    const { updateTagCounts } = await import("../lib/tagUpdateHelper.js");
-
-    const wasLive = this._oldState
-      ? !this._oldState.isSystem && this._oldState.isPublic
-      : false;
-    
-    const isLive = !this.isSystem && this.isPublic === true;
-
-    if (!wasLive && isLive) {
-      await updateTagCounts(this.tags, 1, "listCount");
-    } else if (wasLive && !isLive) {
-      await updateTagCounts(this._oldState.tags, -1, "listCount");
-    } else if (wasLive && isLive) {
-      const oldTags = this._oldState.tags || [];
-      const added = this.tags.filter((t) => !oldTags.includes(t));
-      const removed = oldTags.filter((t) => !this.tags.includes(t));
-
-      if (added.length > 0) await updateTagCounts(added, 1, "listCount");
-      if (removed.length > 0) await updateTagCounts(removed, -1, "listCount");
-    }
-  } catch (err) {
-    console.error("Error in list post-save hook:", err);
-  }
+  return;
 });
 
 ListSchema.post("remove", async function () {
-  try {
-    const isLive = !this.isSystem && this.isPublic === true;
-    if (isLive) {
-      const { updateTagCounts } = await import("../lib/tagUpdateHelper.js");
-      await updateTagCounts(this.tags, -1, "listCount");
-    }
-  } catch (err) {
-    console.error("Error in list post-remove hook:", err);
-  }
+  return;
 });
 
 const UnifiedList = models.UnifiedList || mongoose.model("UnifiedList", ListSchema);

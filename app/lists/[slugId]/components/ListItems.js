@@ -8,6 +8,9 @@ import { getWheelUrl } from "@utils/UrlHandler";
 
 // Dynamically import GridItems — keeps grid chunk separate and loaded on demand
 const GridItems = dynamic(() => import("./GridItems"), { ssr: false });
+const EntityListLightbox = dynamic(() => import("@components/feed/EntityListLightbox"), { ssr: false });
+
+const PREVIEWABLE_ENTITY_TYPES = new Set(["anime", "movie", "game", "character"]);
 
 export default function ListItems({
   list,
@@ -31,6 +34,7 @@ export default function ListItems({
 }) {
   // Ranked lists open in a numbered layout; legacy collections retain their grid.
   const [viewMode, setViewMode] = useState(() => list.format === "ranked" ? "list" : "grid");
+  const [lightboxIndex, setLightboxIndex] = useState(null);
 
   const handleMove = (index, direction) => {
     if (!onReorder || !list.items) return;
@@ -147,6 +151,7 @@ export default function ListItems({
           deleteItem={deleteItem}
           handleEditImageSelect={handleEditImageSelect}
           setEditingItemValue={setEditingItemValue}
+          onItemClick={setLightboxIndex}
         />
       ) : (
         <div className="space-y-2 pb-10">
@@ -268,7 +273,15 @@ export default function ListItems({
                 </div>
 
                 {/* Thumbnail */}
-                <div className="w-12 h-16 sm:w-14 sm:h-20 bg-muted flex items-center justify-center rounded-lg mr-3 overflow-hidden shrink-0 border border-border/40 shadow-xs relative">
+                <div
+                  onClick={(e) => {
+                    const canPreview = isEntity || thumbnail;
+                    if (!canPreview) return;
+                    e.preventDefault();
+                    setLightboxIndex(index);
+                  }}
+                  className={`w-12 h-16 sm:w-14 sm:h-20 bg-muted flex items-center justify-center rounded-lg mr-3 overflow-hidden shrink-0 border border-border/40 shadow-xs relative ${(isEntity || thumbnail) ? "cursor-pointer" : ""}`}
+                >
                   {thumbnail ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -303,7 +316,12 @@ export default function ListItems({
                           (item.entityType === "wheel" || item.entityType === "uwheel") ? getWheelUrl({ _id: item.entityId, slug: item.slug }) :
                           `/${item.entityType}/${item.slug}`
                         }
-                        className="font-bold text-base sm:text-lg hover:underline text-foreground truncate block"
+                        onClick={(e) => {
+                          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                          e.preventDefault();
+                          setLightboxIndex(index);
+                        }}
+                        className="font-bold text-base sm:text-lg hover:underline text-foreground truncate block cursor-pointer"
                       >
                         {item.name}
                       </a>
@@ -312,7 +330,10 @@ export default function ListItems({
                       </span>
                     </>
                   ) : (
-                    <p className="font-bold text-base sm:text-lg text-foreground truncate">
+                    <p
+                      onClick={() => thumbnail && setLightboxIndex(index)}
+                      className={`font-bold text-base sm:text-lg text-foreground truncate ${thumbnail ? "cursor-pointer hover:text-primary" : ""}`}
+                    >
                       {item.word}
                     </p>
                   )}
@@ -343,6 +364,15 @@ export default function ListItems({
             );
           })}
         </div>
+      )}
+
+      {lightboxIndex !== null && (
+        <EntityListLightbox
+          items={sortedItems}
+          initialIndex={lightboxIndex}
+          onIndexChange={setLightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+        />
       )}
     </>
   );

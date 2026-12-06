@@ -286,7 +286,6 @@ test.describe("Wheels", () => {
         await page.fill("input#name", wheelTitle);
         await page.fill("textarea#description", `Automated test wheel for ${topic.name}.`);
 
-        // TagInput clears the placeholder once a tag exists, so target the
         // internal input directly and add each tag with Enter.
         const tagInput = page.locator('input.flex-1.min-w-\[120px\]').first();
         await expect(tagInput).toBeVisible({ timeout: 10000 });

@@ -14,19 +14,6 @@ import { callOpenAI } from "@components/actions/actions";
 // reason the catalog flow is ~3x faster than /api/createFromPrompt.
 // ---------------------------------------------------------------------------
 
-const BANNED = ["nsfw", "porn", "hentai", "nude", "drugs", "weapon"];
-
-const hasBanned = (s = "") => {
-  const lc = String(s).toLowerCase();
-  return BANNED.some((w) => lc.includes(w));
-};
-
-const cleanTag = (t) =>
-  String(t || "")
-    .replace(/[^a-zA-Z0-9]/g, "")
-    .trim()
-    .toLowerCase();
-
 export async function POST(req) {
   try {
     const session = await sessionData();
@@ -113,8 +100,6 @@ export async function POST(req) {
         text: `Each spin lands on a real ${entityType} with details, trailer, and streaming info available on its dedicated page — just click the winner to explore.`,
       },
     ];
-    let tags = [entityType, "picker", "random"];
-
     if (!skipDescriptionAI) {
       const instruction = `
 You are writing page copy for a spin-wheel picker page.
@@ -125,7 +110,6 @@ Wheel segments (first 15): ${JSON.stringify(cleanSegments.slice(0, 15).map((s) =
 
 Produce:
 - "description": 2 friendly sentences describing what the wheel picks from. Max 280 chars.
-- "tags": 3-5 short lowercase tags. No spaces. Relevant.
 - "content": array of 2 objects, each { "type": "paragraph", "text": "..." }.
               First paragraph: what this wheel is, who it's for.
               Second paragraph: how to use it, what the winner page offers (details, trailer, where to watch).
@@ -133,7 +117,6 @@ Produce:
 Format:
 {
   "description": "...",
-  "tags": ["...","..."],
   "content": [
     { "type": "paragraph", "text": "..." },
     { "type": "paragraph", "text": "..." }
@@ -152,14 +135,6 @@ Format:
         if (parsed && typeof parsed.description === "string") {
           description = parsed.description.slice(0, 400);
         }
-        if (Array.isArray(parsed?.tags)) {
-          const clean = Array.from(
-            new Set(
-              parsed.tags.map(cleanTag).filter((t) => t && !hasBanned(t))
-            )
-          ).slice(0, 5);
-          if (clean.length) tags = clean;
-        }
         if (Array.isArray(parsed?.content) && parsed.content.length) {
           content = parsed.content
             .filter((c) => c && typeof c.text === "string")
@@ -177,7 +152,6 @@ Format:
     const jsonData = {
       title: title.trim(),
       description,
-      tags,
       content,
       segments: cleanSegments,
     };

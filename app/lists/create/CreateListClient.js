@@ -165,7 +165,11 @@ export default function CreateListClient() {
           setFormat(existing.format === "tiered" ? "tiered" : "ranked");
           if (existing.tierConfig?.length) setTierConfig(existing.tierConfig);
           setIsPublic(existing.isPublic ?? true);
-          setCommunityId(existing.communityId || null);
+          setCommunityId(
+            existing.topicPageId || existing.topicPage?._id
+              ? null
+              : existing.communityId || null
+          );
           const existingTopics = Array.isArray(existing.relatedTopics)
             ? existing.relatedTopics.map((topic) => ({
                 ...topic,
@@ -254,7 +258,13 @@ export default function CreateListClient() {
             setIsPublic(parsed.isPublic);
           }
           if (parsed.communityId !== undefined) {
-            setCommunityId(parsed.communityId ? String(parsed.communityId) : null);
+            setCommunityId(
+              parsed.topicPageId
+                ? null
+                : parsed.communityId
+                  ? String(parsed.communityId)
+                  : null
+            );
           }
           if (Array.isArray(parsed.relatedTopics)) setSelectedEntities(parsed.relatedTopics);
           if (parsed.forkedFrom?.listId) {

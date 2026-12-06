@@ -1,8 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { ChevronUp, ChevronDown, Trash2, Pencil, ExternalLink } from "lucide-react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { getWheelUrl } from "@utils/UrlHandler";
+
+const EntityListLightbox = dynamic(() => import("@components/feed/EntityListLightbox"), { ssr: false });
 
 export default function RankedList({
   items,
@@ -11,6 +15,7 @@ export default function RankedList({
   deleteItem,
   startEdit,
 }) {
+  const [lightboxIndex, setLightboxIndex] = useState(null);
   const handleMove = (index, direction) => {
     const targetIndex = direction === "up" ? index - 1 : index + 1;
     if (targetIndex < 0 || targetIndex >= items.length) return;
@@ -97,7 +102,10 @@ export default function RankedList({
             </div>
 
             {/* Poster Thumbnail */}
-            <div className="w-12 h-16 sm:w-14 sm:h-20 bg-muted rounded-xl overflow-hidden shrink-0 border border-border/40 shadow-xs relative">
+            <div
+              onClick={() => (isEntity || thumbnail) && setLightboxIndex(index)}
+              className={`w-12 h-16 sm:w-14 sm:h-20 bg-muted rounded-xl overflow-hidden shrink-0 border border-border/40 shadow-xs relative ${(isEntity || thumbnail) ? "cursor-pointer" : ""}`}
+            >
               {thumbnail ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -119,17 +127,25 @@ export default function RankedList({
                 {href ? (
                   <Link
                     href={href}
-                    className="font-bold text-foreground text-sm sm:text-base hover:text-primary transition-colors truncate block"
+                    onClick={(e) => {
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                      e.preventDefault();
+                      setLightboxIndex(index);
+                    }}
+                    className="font-bold text-foreground text-sm sm:text-base hover:text-primary transition-colors truncate block cursor-pointer"
                   >
                     {title}
                   </Link>
                 ) : (
-                  <span className="font-bold text-foreground text-sm sm:text-base truncate block">
+                  <span
+                    onClick={() => thumbnail && setLightboxIndex(index)}
+                    className={`font-bold text-foreground text-sm sm:text-base truncate block ${thumbnail ? "cursor-pointer hover:text-primary" : ""}`}
+                  >
                     {title}
                   </span>
                 )}
                 {href && (
-                  <Link href={href} className="text-muted-foreground/40 hover:text-primary transition-colors shrink-0">
+                  <Link href={href} className="text-muted-foreground/40 hover:text-primary transition-colors shrink-0" title="Open hub in new tab">
                     <ExternalLink size={12} />
                   </Link>
                 )}
@@ -173,6 +189,15 @@ export default function RankedList({
           </div>
         );
       })}
+
+      {lightboxIndex !== null && (
+        <EntityListLightbox
+          items={items}
+          initialIndex={lightboxIndex}
+          onIndexChange={setLightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+        />
+      )}
     </div>
   );
 }

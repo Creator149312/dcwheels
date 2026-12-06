@@ -125,7 +125,6 @@ VOICE RULES:
           title: topic.displayTitle,
           image: topic.cover,
         },
-        tags: [topic.type, "discussion", (postData.category || "debate").toLowerCase().replace(/\s+/g, "-")],
       });
     }
 

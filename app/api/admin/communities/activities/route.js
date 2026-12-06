@@ -8,6 +8,7 @@ import Community from "@models/community";
 import Post from "@models/post";
 import Wheel from "@models/wheel";
 import UnifiedList from "@models/unifiedlist";
+import { resolveActivityTaxonomy } from "@lib/activityTaxonomy";
 import { requireAdminSession } from "@utils/auth/adminAccess";
 import { getListUrl, getPostUrl, getWheelUrl } from "@utils/UrlHandler";
 
@@ -51,7 +52,10 @@ function formatActivity(type, activity, communityId = null) {
 }
 
 function getSearchFilter(type, matcher, communityId) {
-  const base = { communityId: { $in: [null, communityId] } };
+  const base = {
+    communityId: { $in: [null, communityId] },
+    topicPageId: null,
+  };
   if (type === "post") {
     return {
       ...base,
@@ -176,13 +180,21 @@ export async function PATCH(request) {
       ).select("_id title content name description slug createdAt isPublic isDeleted excludedFromCommunityIds").lean();
       if (!activity) return NextResponse.json({ error: "Public activity not found." }, { status: 404 });
     } else if (action === "link") {
+      const taxonomy = await resolveActivityTaxonomy({ communityId: community._id });
+      if (taxonomy.error) {
+        return NextResponse.json({ error: taxonomy.error }, { status: 400 });
+      }
+
       const filter = getSearchFilter(activityType, null, community._id);
       delete filter.$or;
       filter._id = activityId;
       activity = await model.findOneAndUpdate(
         filter,
         {
-          $set: { communityId: community._id, topicPageId: null },
+          $set: {
+            communityId: taxonomy.communityId,
+            topicPageId: taxonomy.topicPageId,
+          },
           $pull: { excludedFromCommunityIds: community._id },
         },
         { new: true }
@@ -193,6 +205,21 @@ export async function PATCH(request) {
         return NextResponse.json({ error: "Activity is private, unavailable, or already belongs to another community." }, { status: 409 });
       }
     } else {
+      const currentActivity = await model.findOne({
+        _id: activityId,
+        communityId: community._id,
+      })
+        .select("topicPageId")
+        .lean();
+      if (!currentActivity) {
+        return NextResponse.json({ error: "Linked activity not found." }, { status: 404 });
+      }
+      if (currentActivity.topicPageId) {
+        return NextResponse.json(
+          { error: "Topic Page activities follow their primary Community. Use exclude to hide this activity here." },
+          { status: 409 }
+        );
+      }
       activity = await model.findOneAndUpdate(
         { _id: activityId, communityId: community._id },
         { $set: { communityId: null } },

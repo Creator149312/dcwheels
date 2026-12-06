@@ -256,7 +256,9 @@ function CreatePostForm() {
           if (res.ok) {
             const post = await res.json();
             setText(post.content);
-            setCommunityId(post.communityId ? String(post.communityId) : null);
+            setCommunityId(
+              post.topicPageId ? null : post.communityId ? String(post.communityId) : null
+            );
             const savedImages = Array.isArray(post.images) && post.images.length > 0
               ? post.images
               : post.image

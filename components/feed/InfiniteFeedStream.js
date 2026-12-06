@@ -214,6 +214,7 @@ export default function InfiniteFeedStream({
   // Use session cache hook for feed management
   const { 
     items, 
+    relatedTail,
     loading: loadingMore,
     error,
     retry,
@@ -377,6 +378,9 @@ export default function InfiniteFeedStream({
     const showCommunityHeading =
       item._feedStage === "community" &&
       previousContentItem?._feedStage !== "community";
+    const showRelatedHeading =
+      item._feedStage === "related" &&
+      previousContentItem?._feedStage !== "related";
 
     if (item.isAdMarker) {
       return <AdsUnit slot="4694567949" />;
@@ -388,6 +392,13 @@ export default function InfiniteFeedStream({
           <div className="mb-3 rounded-xl border border-border/60 bg-muted/40 px-4 py-3">
             <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
               More from {item._feedStageLabel || "the linked Community"}
+            </p>
+          </div>
+        )}
+        {showRelatedHeading && (
+          <div className="mb-3 rounded-xl border border-border/60 bg-muted/40 px-4 py-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+              Related across Spinpapa
             </p>
           </div>
         )}
@@ -458,6 +469,21 @@ export default function InfiniteFeedStream({
         rootMargin="500px"
         minHeight={420}
       />
+
+      {relatedTail?.items?.length > 0 && (
+        <section className="mt-3" aria-label={relatedTail.label || "Related across Spinpapa"}>
+          <div className="mb-3 rounded-xl border border-border/60 bg-muted/40 px-4 py-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+              {relatedTail.label || "Related across Spinpapa"}
+            </p>
+          </div>
+          <div className="flex flex-col">
+            {relatedTail.items.map((topic) => (
+              <TopicFeedCard key={topic._id || topic.id} topic={topic} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Loading States & Sentinel */}
       {error && !loadingMore ? (

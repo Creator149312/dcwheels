@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { evaluateWheelQuality } from "../lib/wheelIndexGate.js";
 import { calculateHotScore } from "../lib/hotScore.js";
 import { isWheelDiscoverable } from "../lib/discoverability.js";
+import { freezeTagUpdate } from "../lib/tagWriteFreeze.js";
 const { Schema, models } = mongoose;
 
 /**
@@ -252,11 +253,14 @@ wheelSchema.index(
  */
 wheelSchema.pre("validate", function () {
   this.isDiscoverable = isWheelDiscoverable(this);
-  if (this.communityId != null && this.topicPageId != null) {
-    this.invalidate("communityId", "Choose either a Topic Page or a Community, not both.");
-  }
   if (this.isNew) this.tags = [];
 });
+
+for (const hook of ["updateOne", "updateMany", "findOneAndUpdate"]) {
+  wheelSchema.pre(hook, function () {
+    this.setUpdate(freezeTagUpdate(this.getUpdate()));
+  });
+}
 
 wheelSchema.pre("save", async function (next) {
   // 1. Auto-index evaluation: set indexed based on content & engagement quality
@@ -290,45 +294,12 @@ wheelSchema.pre("save", async function (next) {
 });
 
 wheelSchema.post("save", async function () {
-  try {
-    const { updateTagCounts } = await import("../lib/tagUpdateHelper");
-
-    const wasLive = this._oldState
-      ? this._oldState.isPublic && !this._oldState.isDeleted
-      : false;
-    const isLive = this.isPublic && !this.isDeleted;
-
-    if (!wasLive && isLive) {
-      // Just became live (newly created OR toggled from private/deleted)
-      await updateTagCounts(this.tags, 1, "wheelCount");
-    } else if (wasLive && !isLive) {
-      // Just hidden or deleted
-      await updateTagCounts(this._oldState.tags, -1, "wheelCount");
-    } else if (wasLive && isLive) {
-      // Stayed live, but tags might have changed
-      const oldTags = this._oldState.tags || [];
-      const added = this.tags.filter((t) => !oldTags.includes(t));
-      const removed = oldTags.filter((t) => !this.tags.includes(t));
-
-      if (added.length > 0) await updateTagCounts(added, 1, "wheelCount");
-      if (removed.length > 0) await updateTagCounts(removed, -1, "wheelCount");
-    }
-  } catch (err) {
-    console.error("Error in wheel post-save hook:", err);
-  }
+  return;
 });
 
 // Handle physical deletion
 wheelSchema.post("remove", async function () {
-  try {
-    const isLive = this.isPublic && !this.isDeleted;
-    if (isLive) {
-      const { updateTagCounts } = await import("../lib/tagUpdateHelper");
-      await updateTagCounts(this.tags, -1, "wheelCount");
-    }
-  } catch (err) {
-    console.error("Error in wheel post-remove hook:", err);
-  }
+  return;
 });
 
 const Wheel = models.Wheel || mongoose.model("Wheel", wheelSchema);

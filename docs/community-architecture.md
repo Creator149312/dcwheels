@@ -12,7 +12,7 @@ Baseline date: 2026-11-02.
 - **Category:** A broad discovery surface. `/anime`, `/movie`, `/game`, and `/character` remain category pages.
 - **Subject:** One catalog entity, such as an anime, movie, game, or character. Existing `/{type}/{slug}` routes remain subject pages backed by `TopicPage`.
 - **Community:** A curated social home for a broader fandom, such as Spider-Man. It is separate from `TopicPage` and can relate to multiple subjects.
-- **Activity:** A creator-authored post, poll, wheel, list, or quiz. It has at most one optional destination: a Topic Page, a Community, or neither. List items remain content, not destinations.
+- **Activity:** A creator-authored post, poll, wheel, list, or quiz. The creator selects at most one optional destination: a Topic Page, a Community, or neither. Topic Page activities may also store their active primary Community as a derived feed-routing field. List items remain content, not destinations.
 - **Creator:** The user who authored an activity. Every activity remains attributable to its creator and profile.
 - **Tag:** A cross-cutting label or facet, not a substitute for a community or subject relationship.
 
@@ -20,7 +20,7 @@ Baseline date: 2026-11-02.
 
 1. Preserve existing category and subject routes; do not rename, redirect, or repurpose them as communities.
 2. A community relates to existing subjects; it does not duplicate their catalog records or content.
-3. An activity has one creator and one optional destination (`topicPageId` XOR `communityId`). It remains one record when shown in destination, creator, and general feeds.
+3. An activity has one creator and one optional user-selected destination. Topic Page activities also store the active primary Community as a derived `communityId` for scalar Community feeds.
 4. Activities without a destination remain valid and discoverable through creator and general feeds. Lists can also appear on a Topic Page when one of their items references that Topic Page's catalog entity.
 5. Categories and tags do not automatically create communities.
 
@@ -50,15 +50,15 @@ The community directory is `/c`, and active communities have public `/c/{slug}` 
 
 ## Phase 4: Activity Associations and Feeds
 
-Posts, wheels, and lists have an optional `communityId`; existing activity records remain valid and retain their original creator, ID, subject references, and URLs. Admins can search and link existing public activities to one primary community or unlink them. Private or deleted linked activities remain manageable but are not returned in the public community feed. Merging communities transfers activity references to the destination without copying activity documents.
+Posts, wheels, and lists have optional scalar `topicPageId` and `communityId` fields. A user selects at most one destination; Topic Page activities also store their active primary Community as a derived `communityId`. Existing activity records remain valid and retain their original creator, ID, subject references, and URLs. Admins can search and link public activities without a Topic Page destination to a Community or exclude activities from a Community feed. Private or deleted linked activities remain manageable but are not returned in the public community feed. Merging communities transfers activity references to the destination without copying activity documents.
 
-Active community pages use the shared cursor-paginated feed for public activities whose scalar `communityId` matches or whose scalar `topicPageId` is linked to that Community. The same scope powers followed Communities in For You, and client cache keys are isolated by community. Community slug/alias tags do not route activities. During migration, old subject-reference reads are retained only for records with no scalar destination; new records use indexed scalar fields.
+Active community pages use the shared cursor-paginated feed for public activities whose scalar `communityId` matches. Topic Page activities receive the active primary Community ID at write time, and admin changes to primary links or Community status synchronize that scalar field. The same scope powers followed Communities in For You, and client cache keys are isolated by community. Community slug/alias tags do not route activities.
 
 Topic Page feeds show direct scalar `topicPageId` activity first. Lists also appear when their items reference the page's catalog entity. If that stage runs short, the feed continues with activity from the page's active primary Community and its linked Topic Pages; this continuation is labeled in the feed, and there is no broader category fallback. For compatibility, legacy Post/Wheel/List associations are read only when the record has no scalar taxonomy fields and no Community destination. The compatibility reads are temporary until legacy data migration. Tag, category discovery, and general search reads are not part of this feed-routing change.
 
 Public discovery eligibility is stored as `isDiscoverable` on Posts, Wheels, and Lists. It is recalculated during document validation from substantive Post text/poll/image, at least four Wheel segments, or at least five List entity items. Feed queries use the stored flag and temporarily retain the previous criteria for records missing the field; run `scripts/backfill-discoverability.js` before removing that compatibility branch.
 
-`CommunitySubject` tracks curated links between Communities and Topic Pages, including `isPrimary` for administrative display. These links do not automatically route newly created activities. Admin curation enforces normalized name/slug/alias uniqueness and surfaces a merge warning when a community shares more than 30% of its linked subjects with another active or draft community.
+`CommunitySubject` tracks curated links between Communities and Topic Pages, including `isPrimary`. Topic-only activity writes derive their `communityId` from the linked active primary Community; if none is active, the activity remains Topic Page-only. Admin changes to a primary link or Community activation state resynchronize existing activities for the affected Topic Pages. Admin curation enforces normalized name/slug/alias uniqueness and surfaces a merge warning when a community shares more than 30% of its linked subjects with another active or draft community.
 
 ## Phase 5: Creator-Side Community Selection
 

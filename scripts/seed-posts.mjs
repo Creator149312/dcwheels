@@ -78,7 +78,6 @@ async function seedPosts() {
           { text: "Superman - raw power wins", voteCount: 0 },
           { text: "Batman - strategy and planning", voteCount: 0 },
         ],
-        tags: ["superhero", "vs", "debate"],
         isPublic: true,
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -95,7 +94,6 @@ async function seedPosts() {
           { text: "Read minds - understand people better", voteCount: 0 },
           { text: "See the future - prepare for what's coming", voteCount: 0 },
         ],
-        tags: ["would-you-rather", "dilemma", "powers"],
         isPublic: true,
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -107,7 +105,6 @@ async function seedPosts() {
         title: "What would you do if you were invisible for a day?",
         content:
           "Imagine you woke up tomorrow and discovered you had the power to become completely invisible for 24 hours. What's the first thing you'd do? Would you use it responsibly or let curiosity take over?",
-        tags: ["truth-dare", "hypothetical", "what-would-you"],
         isPublic: true,
         hasPoll: false,
         createdAt: new Date(),
@@ -126,7 +123,6 @@ async function seedPosts() {
           title: "Avatar: Fire and Ash",
           ...(avatarPoster && { image: avatarPoster }),
         },
-        tags: ["avatar", "movies", "box-office", "did-you-know"],
         isPublic: true,
         hasPoll: false,
         createdAt: new Date(),
@@ -145,7 +141,6 @@ async function seedPosts() {
           title: "Hoppers",
           ...(hoppersPoster && { image: hoppersPoster }),
         },
-        tags: ["hoppers", "movies", "filmmaking", "did-you-know"],
         isPublic: true,
         hasPoll: false,
         createdAt: new Date(),
@@ -171,18 +166,13 @@ async function seedPosts() {
 
     posts.forEach((post, idx) => {
       console.log(
-        `  ${idx + 1}. "${post.title}" (tags: ${post.tags.join(", ")})`
+        `  ${idx + 1}. "${post.title}"`
       );
     });
 
     // Print test URLs
     console.log("\n✓ Test URLs:");
     console.log("  Global Feed: http://localhost:3000");
-    console.log("  Tags:");
-    const allTags = [...new Set(posts.flatMap((p) => p.tags))];
-    allTags.forEach((tag) => {
-      console.log(`    http://localhost:3000/tags/${tag}`);
-    });
     console.log("  Movie pages:");
     console.log("    http://localhost:3000/movie/83533-avatar-fire-and-ash");
     console.log("    http://localhost:3000/movie/1327819-hoppers");

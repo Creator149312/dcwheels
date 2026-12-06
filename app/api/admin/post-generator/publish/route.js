@@ -71,7 +71,6 @@ export async function POST(req) {
         authorHandle: botUser.username || null,
         authorImage: botUser.image || null,
         content,
-        tags: Array.isArray(post.tags) ? post.tags.slice(0, 7) : [],
         pollOptions: Array.isArray(post.pollOptions) ? post.pollOptions.slice(0, 4) : [],
         contentRef: {
           type,

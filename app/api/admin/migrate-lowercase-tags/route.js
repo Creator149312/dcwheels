@@ -278,7 +278,10 @@ export async function POST(req) {
       case "dry-run-wheels":
         return NextResponse.json(await dryRunWheels());
       case "backfill-wheels":
-        return NextResponse.json(await backfillWheels());
+        return NextResponse.json(
+          { error: "Tag writes are frozen." },
+          { status: 410 }
+        );
       case "verify":
         return NextResponse.json(await verify());
       default:

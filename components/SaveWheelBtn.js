@@ -171,7 +171,13 @@ export default function SaveWheelBtn({ segmentsData }) {
     setTitle(wheel ? wheel.title : "New Wheel");
     setDescription(wheel ? wheel.description : "This is my new wheel");
     setCommunityId(
-      wheel ? (wheel.communityId ? String(wheel.communityId) : null) : undefined
+      wheel
+        ? wheel.topicPageId
+          ? null
+          : wheel.communityId
+            ? String(wheel.communityId)
+            : null
+        : undefined
     );
     if (wheel) {
       const topics = (Array.isArray(wheel.relatedTopics) ? wheel.relatedTopics : [])

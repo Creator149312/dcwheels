@@ -8,6 +8,7 @@ import Community from "@models/community";
 import CommunitySubject from "@models/communitySubject";
 import TopicPage from "@models/topicpage";
 import { invalidateCommunityScopeCache } from "@lib/communityFeedScope";
+import { syncTopicPageCommunityId } from "@lib/topicCommunitySync";
 import { requireAdminSession } from "@utils/auth/adminAccess";
 import { COMMUNITY_CATEGORIES, getTopicPagePath, getTopicPageTitle } from "@lib/communityUtils.mjs";
 
@@ -164,6 +165,12 @@ export async function PATCH(request) {
     }
     if (!topicPage) return NextResponse.json({ error: "Subject not found." }, { status: 404 });
 
+    const previousPrimary = await CommunitySubject.findOne({
+      topicPageId: topicPage._id,
+      isPrimary: true,
+    })
+      .populate({ path: "communityId", select: "slug" })
+      .lean();
     const association = { communityId: community._id, topicPageId: topicPage._id };
     let isPrimaryResult = false;
     if (action === "link") {
@@ -225,7 +232,11 @@ export async function PATCH(request) {
       }
     }
 
+    await syncTopicPageCommunityId(topicPage._id);
     invalidateCommunityScopeCache();
+    if (previousPrimary?.communityId?.slug) {
+      revalidatePath(`/c/${previousPrimary.communityId.slug}`);
+    }
     revalidatePath(`/c/${community.slug}`);
     const topicPath = getTopicPagePath(topicPage);
     if (topicPath) revalidatePath(topicPath);

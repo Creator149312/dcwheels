@@ -102,7 +102,6 @@ async function runBot() {
             expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
             title: `Currently #1 Trending Worldwide: ${topMovie.title}`,
             content: `"${String(topMovie.overview || "").slice(0, 500)}"\n\nIs the hype justified?`,
-            tags: ["movies", "trending", "cinema", "box-office"],
             isPublic: true,
             hasPoll: true,
             pollOptions: [
@@ -149,7 +148,6 @@ async function runBot() {
           expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
           title: `Everyone is talking about ${topAnime.title}`,
           content: `It just hit the top of the charts with a massive score of ${topAnime.score}/10! Are you following the hype?`,
-          tags: ["anime", "trending", "manga", "discussion"],
           isPublic: true,
           hasPoll: true,
           pollOptions: [
@@ -202,7 +200,6 @@ async function runBot() {
           expiresAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
           title: cleanTitle,
           content: "Spotted this trending heavily in the gaming community right now. What's your take?",
-          tags: ["gaming", "news", "reddit-hot", "video-games"],
           isPublic: true,
           hasPoll: true,
           pollOptions: [

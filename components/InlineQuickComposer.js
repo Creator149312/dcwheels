@@ -215,7 +215,9 @@ export default function InlineQuickComposer({
         if (cancelled) return;
 
         setText(post.content || "");
-        setSelectedCommunityId(post.communityId ? String(post.communityId) : undefined);
+        setSelectedCommunityId(
+          post.topicPageId ? undefined : post.communityId ? String(post.communityId) : undefined
+        );
         setSelectedEntities(
           Array.isArray(post.entities) && post.entities.length > 0
             ? post.entities.map((entity, index) => ({

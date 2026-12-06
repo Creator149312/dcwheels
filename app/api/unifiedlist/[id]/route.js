@@ -9,7 +9,10 @@ import { sessionUserId } from "@utils/SessionData";
 import { cleanupBlobAssets } from "@lib/blob-cleanup";
 import { syncListIndexedState } from "@lib/listIndexGate";
 import { validateContentSafety } from "@lib/contentSafety";
-import { resolveActivityTaxonomy } from "@lib/activityTaxonomy";
+import {
+  getActivityTaxonomyUpdateSelection,
+  resolveActivityTaxonomy,
+} from "@lib/activityTaxonomy";
 
 // GET is public/private depending on list.isPublic. The data itself is
 // tag-busted on mutations via revalidateTag, so we don't force dynamic on GET.
@@ -193,10 +196,10 @@ export async function PUT(req, { params }) {
       return NextResponse.json({ error: "System lists cannot be assigned to subjects." }, { status: 403 });
     }
 
-    const taxonomy = await resolveActivityTaxonomy({
-      topicPageId: topicPageId === undefined ? list.topicPageId : topicPageId,
-      communityId: communityId === undefined ? list.communityId : communityId,
-    });
+    const taxonomySelection = getActivityTaxonomyUpdateSelection(body, list);
+    const taxonomy = taxonomySelection.skipResolve
+      ? { topicPageId: list.topicPageId, communityId: list.communityId }
+      : await resolveActivityTaxonomy(taxonomySelection);
     if (taxonomy.error) {
       return NextResponse.json({ error: taxonomy.error }, { status: 400 });
     }

@@ -13,10 +13,10 @@ import Community from "../models/community.js";
 import CommunitySubject from "../models/communitySubject.js";
 import TopicPage from "../models/topicpage.js";
 import UnifiedList from "../models/unifiedlist.js";
+import { syncTopicPageCommunityIds } from "../lib/topicCommunitySync.js";
 import {
   normalizeCommunitySlug,
   normalizeCommunityAliases,
-  isCommunityReadyToActivate,
 } from "../lib/communityUtils.mjs";
 
 dotenv.config();
@@ -28,6 +28,7 @@ try {
 }
 
 const DRY_RUN = process.argv.includes("--dry-run");
+const topicPageIdsToSync = new Set();
 
 const SEED_COMMUNITIES = [
   {
@@ -286,7 +287,7 @@ async function run() {
           aliases,
           categories: spec.categories,
           icon: spec.icon,
-          status: isCommunityReadyToActivate(matchedTopics.length) ? "active" : "draft",
+          status: "active",
           createdBy: "seed-communities",
         });
         communityDoc = created.toObject();
@@ -305,6 +306,7 @@ async function run() {
 
       let linkedCount = 0;
       for (const topic of matchedTopics) {
+        topicPageIdsToSync.add(String(topic._id));
         const existingLink = await CommunitySubject.findOne({
           communityId: communityDoc._id,
           topicPageId: topic._id,
@@ -329,14 +331,6 @@ async function run() {
         communityId: communityDoc._id,
       });
 
-      if (communityDoc.status === "draft" && isCommunityReadyToActivate(totalLinks)) {
-        await Community.updateOne(
-          { _id: communityDoc._id },
-          { $set: { status: "active" } }
-        );
-        communityDoc.status = "active";
-      }
-
       summary.push({
         name: spec.name,
         slug,
@@ -355,6 +349,10 @@ async function run() {
         sampleSubjects: matchedTopics.slice(0, 4).map((t) => `${t.type}:${t.slug}`),
       });
     }
+  }
+
+  if (!DRY_RUN) {
+    await syncTopicPageCommunityIds([...topicPageIdsToSync]);
   }
 
   console.table(summary);

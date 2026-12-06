@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { freezeTagUpdate } from "../lib/tagWriteFreeze.js";
 const { Schema, models } = mongoose;
 
 //It instantly communicates that each page is centered around a specific topic,
@@ -71,6 +72,7 @@ const TopicPageSchema = new Schema(
     tags: {
       type: [String],
       default: [],
+      immutable: true,
       set: (tags) => {
         const { normalizeTag } = require("@lib/slug");
         return Array.isArray(tags)
@@ -152,6 +154,12 @@ TopicPageSchema.index(
   { default_language: "none" }
 );
 TopicPageSchema.index({ "title.default": 1 }, { sparse: true });
+
+for (const hook of ["updateOne", "updateMany", "findOneAndUpdate"]) {
+  TopicPageSchema.pre(hook, function () {
+    this.setUpdate(freezeTagUpdate(this.getUpdate()));
+  });
+}
 
 const TopicPage =
   models.TopicPage || mongoose.model("TopicPage", TopicPageSchema);

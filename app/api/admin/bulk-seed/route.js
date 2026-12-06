@@ -43,7 +43,6 @@ export async function POST(req) {
           authorHandle: "bot",
           type: selectedType === "Poll" ? "poll" : "text",
           pollOptions: aiData.pollOptions || [],
-          tags: [title.toLowerCase().replace(/\s+/g, ""), "seeding"],
           contentRef: {
             type: type,
             externalId: String(topicPage.relatedId),

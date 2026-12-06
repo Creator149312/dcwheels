@@ -3,6 +3,8 @@
 import { Pencil, Trash2, Image as ImageIcon } from "lucide-react";
 import { getWheelUrl } from "@utils/UrlHandler";
 
+const PREVIEWABLE_ENTITY_TYPES = new Set(["anime", "movie", "game", "character"]);
+
 export default function GridItems({
   items,
   isOwner,
@@ -18,6 +20,7 @@ export default function GridItems({
   deleteItem,
   handleEditImageSelect,
   setEditingItemValue,
+  onItemClick,
 }) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 pb-10">
@@ -142,6 +145,11 @@ export default function GridItems({
           );
         }
 
+        const canPreview = Boolean(
+          onItemClick &&
+          ((isEntity && PREVIEWABLE_ENTITY_TYPES.has(String(item.entityType).toLowerCase())) || thumbnail)
+        );
+
         // ── Grid Poster Card ──────────────────────────────────────
         return (
           <div
@@ -150,7 +158,16 @@ export default function GridItems({
           >
             {/* Poster Aspect Ratio 3:4 (standard movie/anime card ratio across app) */}
             {href ? (
-              <a href={href} className="relative w-full aspect-[3/4] bg-muted overflow-hidden block">
+              <a
+                href={href}
+                onClick={(e) => {
+                  if (!canPreview) return;
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                  e.preventDefault();
+                  onItemClick(index);
+                }}
+                className="relative w-full aspect-[3/4] bg-muted overflow-hidden block cursor-pointer"
+              >
                 {renderPosterContent(thumbnail, isWord ? item.word : item.name)}
 
                 {/* Rank badge on poster card (Merged ranking into Standard collection) */}
@@ -166,7 +183,14 @@ export default function GridItems({
                 )}
               </a>
             ) : (
-              <div className="relative w-full aspect-[3/4] bg-muted overflow-hidden">
+              <div
+                onClick={(e) => {
+                  if (!canPreview) return;
+                  e.preventDefault();
+                  onItemClick(index);
+                }}
+                className={`relative w-full aspect-[3/4] bg-muted overflow-hidden ${canPreview ? "cursor-pointer" : ""}`}
+              >
                 {renderPosterContent(thumbnail, isWord ? item.word : item.name)}
 
                 {/* Rank badge on poster card */}
@@ -210,12 +234,21 @@ export default function GridItems({
               {href ? (
                 <a
                   href={href}
+                  onClick={(e) => {
+                    if (!canPreview) return;
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    onItemClick(index);
+                  }}
                   className="font-bold text-sm sm:text-base text-foreground hover:text-primary line-clamp-2 transition-colors leading-tight"
                 >
                   {item.name}
                 </a>
               ) : (
-                <p className="font-bold text-sm sm:text-base text-foreground line-clamp-2 leading-tight">
+                <p
+                  onClick={() => canPreview && onItemClick(index)}
+                  className={`font-bold text-sm sm:text-base text-foreground line-clamp-2 leading-tight ${canPreview ? "cursor-pointer hover:text-primary" : ""}`}
+                >
                   {item.word}
                 </p>
               )}

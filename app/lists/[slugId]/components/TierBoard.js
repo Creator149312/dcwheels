@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Loader2, RotateCcw, Share2, Zap, X } from "lucide-react";
+import dynamic from "next/dynamic";
+
+const EntityListLightbox = dynamic(() => import("@components/feed/EntityListLightbox"), { ssr: false });
 
 const DEFAULT_TIERS = [
   { key: "S", label: "S", color: "#EF4444" },
@@ -34,6 +37,7 @@ export default function TierBoard({
     () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches
   );
   const [isTrayCollapsed, setIsTrayCollapsed] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState(null);
   const carouselRef = useRef(null);
 
   useEffect(() => {
@@ -160,15 +164,21 @@ export default function TierBoard({
         onDragStart={(e) => handleDragStart(e, itemIdStr)}
         onClick={(e) => {
           e.stopPropagation();
-          if (!editable) return;
-          setSelectedItemId((prev) => (prev === itemIdStr ? null : itemIdStr));
-          setIsTrayCollapsed(false);
+          if (editable) {
+            setSelectedItemId((prev) => (prev === itemIdStr ? null : itemIdStr));
+            setIsTrayCollapsed(false);
+          } else {
+            const foundIdx = items.findIndex((it) => String(it._id) === itemIdStr);
+            if (foundIdx !== -1) {
+              setLightboxIndex(foundIdx);
+            }
+          }
         }}
         className={`relative group/card flex-shrink-0 ${isCarouselCard ? "w-[68px] md:w-[84px] snap-start" : "w-[52px] sm:w-24"} aspect-[3/4] rounded-xl overflow-hidden bg-card border shadow-xs transition-all select-none touch-manipulation ${
           isSelected
             ? "ring-2 ring-white border-white scale-95 z-20 shadow-md"
             : "border-border/80 hover:border-primary/50"
-        } ${editable ? "cursor-pointer sm:cursor-grab active:cursor-grabbing" : ""}`}
+        } ${editable ? "cursor-pointer sm:cursor-grab active:cursor-grabbing" : "cursor-pointer"}`}
       >
         {thumbnail ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -425,6 +435,14 @@ export default function TierBoard({
             </div>
           </div>
         </div>
+      )}
+      {lightboxIndex !== null && (
+        <EntityListLightbox
+          items={items}
+          initialIndex={lightboxIndex}
+          onIndexChange={setLightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+        />
       )}
     </div>
   );

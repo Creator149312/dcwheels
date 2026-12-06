@@ -42,7 +42,6 @@ async function seed() {
       authorName: user.name,
       authorHandle: user.username,
       content: controversialContent,
-      tags: ['Chainsaw Man', 'Anime', 'HotTake'],
       isPublic: true,
       contentRef: {
         type: 'anime',

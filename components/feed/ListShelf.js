@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import { getListUrl } from "@utils/UrlHandler";
 import { timeAgo } from "@utils/HelperFunctions";
-import { formatTopicTagLabel } from "@lib/slug";
 import { LIST_SHELF_PREVIEW_LIMIT } from "@lib/feedConstants";
 import ReactionButton from "@components/ReactionButton";
 import SharePopup from "@components/SharePopup";
@@ -25,8 +24,8 @@ import QuoteRemixMenu from "@components/QuoteRemixMenu";
 
 const PREVIEWABLE_ENTITY_TYPES = new Set(["anime", "movie", "game", "character"]);
 
-const EntityQuickViewSheet = dynamic(
-  () => import("@components/feed/EntityQuickViewSheet"),
+const EntityListLightbox = dynamic(
+  () => import("@components/feed/EntityListLightbox"),
   { ssr: false }
 );
 
@@ -101,14 +100,7 @@ const ListCarouselItem = memo(function ListCarouselItem({
           if (!canPreview) return;
           if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
           e.preventDefault();
-          onPreview({
-            type: item.entityType,
-            slug: item.slug,
-            entityId: item.entityId,
-            title,
-            image,
-            href,
-          });
+          onPreview(index);
         }}
       >
         {CardContent}
@@ -124,7 +116,7 @@ function ListShelf({ list, currentCommunityId = null }) {
   const openLoginPrompt = useLoginPrompt();
   const router = useRouter();
   const scrollerRef = useRef(null);
-  const [previewEntity, setPreviewEntity] = useState(null);
+  const [lightboxIndex, setLightboxIndex] = useState(null);
 
   const items = list.items || [];
   const hasMinItems = items.length >= 5;
@@ -144,14 +136,6 @@ function ListShelf({ list, currentCommunityId = null }) {
       list.community?.name &&
       String(list.community.id || list.communityId || "") !== String(currentCommunityId || "")
   );
-  const primaryHeaderTag = !showCommunityBadge
-    ? (list.tags || []).find((tag) => {
-        if (!tag) return false;
-        const clean = String(tag).trim();
-        return clean.length >= 2 && !/^\d+[-_]/.test(clean);
-      }) || null
-    : null;
-
   const handleRemixList = () => {
     const targetId = String(list.id || list._id || "");
     if (!targetId) {
@@ -188,18 +172,6 @@ function ListShelf({ list, currentCommunityId = null }) {
                 >
                   <Users size={12} className="shrink-0" />
                   <span className="truncate">{list.community.name}</span>
-                </Link>
-              </>
-            )}
-            {primaryHeaderTag && (
-              <>
-                <ChevronRight size={14} className="text-muted-foreground/50 shrink-0 -mx-0.5" />
-                <Link
-                  href={`/search?q=${encodeURIComponent(primaryHeaderTag)}`}
-                  className="font-bold text-foreground/85 hover:text-primary hover:underline transition truncate max-w-[155px] sm:max-w-[220px]"
-                  title={formatTopicTagLabel(primaryHeaderTag)}
-                >
-                  {formatTopicTagLabel(primaryHeaderTag)}
                 </Link>
               </>
             )}
@@ -274,7 +246,7 @@ function ListShelf({ list, currentCommunityId = null }) {
               index={idx}
               format={list.format}
               tierConfig={list.tierConfig}
-              onPreview={setPreviewEntity}
+              onPreview={setLightboxIndex}
             />
           ))}
 
@@ -361,10 +333,12 @@ function ListShelf({ list, currentCommunityId = null }) {
         </Link>
       </div>
 
-      {previewEntity && (
-        <EntityQuickViewSheet
-          entity={previewEntity}
-          onClose={() => setPreviewEntity(null)}
+      {lightboxIndex !== null && (
+        <EntityListLightbox
+          items={previewItems}
+          initialIndex={lightboxIndex}
+          onIndexChange={setLightboxIndex}
+          onClose={() => setLightboxIndex(null)}
         />
       )}
     </article>

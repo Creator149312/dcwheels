@@ -3,7 +3,6 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@app/api/auth/[...nextauth]/route";
 import { curateMovies, verifyMovies, savePipelineList } from "@lib/adminPipeline";
 import { sessionUserId } from "@utils/SessionData";
-import { normalizeTag } from "@lib/slug";
 import { connectMongoDB } from "@lib/mongodb";
 import UnifiedList from "@models/unifiedlist";
 import { getListUrl } from "@utils/UrlHandler";
@@ -12,15 +11,6 @@ import { requireAdminSession } from "@utils/auth/adminAccess";
 async function requireAdmin() {
   const session = await getServerSession(authOptions);
   return requireAdminSession(session);
-}
-
-function normalizeTags(tags) {
-  if (!tags) return ["ai-curated", "movies", "tmdb-verified"];
-  if (Array.isArray(tags)) return tags.map((t) => normalizeTag(t)).filter(Boolean);
-  return String(tags)
-    .split(",")
-    .map((t) => normalizeTag(t))
-    .filter(Boolean);
 }
 
 /**
@@ -51,7 +41,6 @@ export async function POST(request) {
     const description =
       typeof body.description === "string" ? body.description.trim() : "";
     const context = typeof body.context === "string" ? body.context.trim() : "";
-    const tags = normalizeTags(body.tags);
     const dryRun = !!body.dryRun;
 
     const candidates = await curateMovies({ title, description, context });
@@ -76,7 +65,6 @@ export async function POST(request) {
           description,
           itemCount: verified.length,
           items: verified,
-          tags,
         },
       });
     }
@@ -84,7 +72,6 @@ export async function POST(request) {
     const saved = await savePipelineList({
       title,
       description,
-      tags,
       items: verified,
       userId,
     });

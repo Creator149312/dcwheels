@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Search, X, User, Globe, Hash, Film, Tv, Gamepad2, Lock, Plus, Layers, Disc3, Check } from "lucide-react";
+import { Search, X, User, Globe, Film, Tv, Gamepad2, Lock, Plus, Layers, Disc3, Check } from "lucide-react";
 
 const TYPE_ICONS = {
   anime: Tv,
@@ -33,14 +33,12 @@ const MAX_ENTITIES = 2;
  * - value: Array of entity objects: [{ type, externalId, slug, title, image }]
  * - onChange: (entities: Array) => void
  * - locked: boolean (if true, the first entity cannot be removed, e.g. on Topic Pages)
- * - onAddTagFallback?: (tag: string) => void (called if user chooses to tag an unlisted topic)
  * - maxEntities?: number (default 2)
  */
 export default function DestinationSelector({
   value = [],
   onChange,
   locked = false,
-  onAddTagFallback,
   maxEntities = MAX_ENTITIES,
 }) {
   const selectedEntities = Array.isArray(value) ? value : [];
@@ -146,14 +144,6 @@ export default function DestinationSelector({
     onChange?.(updated);
   };
 
-  const handleCreateTagFallback = () => {
-    const rawTag = query.trim().replace(/^#/, "");
-    if (!rawTag) return;
-    onAddTagFallback?.(rawTag);
-    setQuery("");
-    setIsOpen(false);
-    setIsSearching(false);
-  };
 
   const canAddMore = selectedEntities.length < maxEntities;
 
@@ -320,16 +310,6 @@ export default function DestinationSelector({
                 <p className="text-xs text-muted-foreground">
                   No official topic page found for &ldquo;{query}&rdquo;.
                 </p>
-                {onAddTagFallback && (
-                  <button
-                    type="button"
-                    onClick={handleCreateTagFallback}
-                    className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 text-xs font-bold transition-colors"
-                  >
-                    <Hash className="w-3.5 h-3.5" />
-                    <span>Tag as #{query.trim().replace(/^#/, "")} instead</span>
-                  </button>
-                )}
               </div>
             ) : null}
           </div>

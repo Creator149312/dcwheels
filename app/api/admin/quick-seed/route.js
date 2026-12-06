@@ -74,7 +74,6 @@ export async function POST(req) {
           pollOptions: isPoll 
             ? (aiData.pollOptions || []).map(opt => ({ text: (typeof opt === 'string' ? opt : opt.text).trim().slice(0, 65) }))
             : [],
-          tags: [title.toLowerCase().replace(/\s+/g, "")],
           contentRef: {
             type: type,
             externalId: String(topicPage.relatedId),

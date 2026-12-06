@@ -8,7 +8,6 @@ import { useLoginPrompt } from "@app/LoginPromptProvider";
 import { usePostComposer } from "@app/PostComposerProvider";
 import { timeAgo } from "@utils/HelperFunctions";
 import { getListUrl, getWheelUrl, getPostUrl } from "@utils/UrlHandler";
-import { formatTopicTagLabel } from "@lib/slug";
 import { MoreHorizontal, ChevronLeft, ChevronRight, Disc3, Film, Gamepad2, Tv, User, Layers, Hash, Users, Trophy } from "lucide-react";
 import PostActionBar from "@components/PostActionBar";
 import DilemmaViewer from "@components/DilemmaViewer";
@@ -298,16 +297,6 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
       String(post.community.id || post.communityId || "") !== String(currentCommunityId || "")
   );
 
-  // Single primary custom topic for the Threads-style header slot when no Entity or Community anchors the post
-  const primaryHeaderTag =
-    !headerEntity && !showCommunityBadge
-      ? (post.tags || []).find((tag) => {
-          if (!tag) return false;
-          const clean = String(tag).trim();
-          return clean.length >= 2 && !/^\d+[-_]/.test(clean);
-        }) || null
-      : null;
-
   return (
     <article
       ref={articleRef}
@@ -370,23 +359,6 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
                   >
                     <Users size={12} className="shrink-0" />
                     <span className="truncate">{post.community.name}</span>
-                  </Link>
-                </>
-              )}
-
-              {/* Threads-style Custom Topic fallback when no Entity or Community is attached */}
-              {primaryHeaderTag && (
-                <>
-                  <ChevronRight
-                    size={14}
-                    className="text-muted-foreground/50 shrink-0 -mx-0.5"
-                  />
-                  <Link
-                    href={`/search?q=${encodeURIComponent(primaryHeaderTag)}`}
-                    className="font-bold text-foreground/85 hover:text-primary hover:underline transition truncate max-w-[155px] sm:max-w-[220px]"
-                    title={formatTopicTagLabel(primaryHeaderTag)}
-                  >
-                    {formatTopicTagLabel(primaryHeaderTag)}
                   </Link>
                 </>
               )}

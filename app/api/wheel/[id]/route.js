@@ -7,7 +7,10 @@ import { revalidateTag, revalidatePath } from "next/cache";
 import mongoose from "mongoose";
 import { syncWheelIndexedState } from "@lib/wheelIndexGate";
 import { validateContentSafety, validateWheelSegmentsSafety } from "@lib/contentSafety";
-import { resolveActivityTaxonomy } from "@lib/activityTaxonomy";
+import {
+  getActivityTaxonomyUpdateSelection,
+  resolveActivityTaxonomy,
+} from "@lib/activityTaxonomy";
 import { isWheelDiscoverable } from "@lib/discoverability";
 
 // Strip base64 images from segment data before persisting to DB.
@@ -31,8 +34,8 @@ export async function PUT(request, { params }) {
     const { userId: sessionUserId } = sessionData;
 
     const { id } = params;
-    const { title, description, data, wheelData, relatedTopics, type, updatedAt, topicPageId, communityId } =
-      await request.json();
+    const body = await request.json();
+    const { title, description, data, wheelData, relatedTopics, type, updatedAt, topicPageId, communityId } = body;
     const titleError = validateWheelTitle(title);
     if (titleError) {
       return NextResponse.json({ error: titleError }, { status: 400 });
@@ -49,10 +52,10 @@ export async function PUT(request, { params }) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const taxonomy = await resolveActivityTaxonomy({
-      topicPageId: topicPageId === undefined ? existing.topicPageId : topicPageId,
-      communityId: communityId === undefined ? existing.communityId : communityId,
-    });
+    const taxonomySelection = getActivityTaxonomyUpdateSelection(body, existing);
+    const taxonomy = taxonomySelection.skipResolve
+      ? { topicPageId: existing.topicPageId, communityId: existing.communityId }
+      : await resolveActivityTaxonomy(taxonomySelection);
     if (taxonomy.error) {
       return NextResponse.json({ error: taxonomy.error }, { status: 400 });
     }

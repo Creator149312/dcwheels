@@ -9,7 +9,10 @@ import { sessionUser } from "@utils/SessionData";
 import { cleanupBlobAssets } from "@lib/blob-cleanup";
 import { validateContentSafety } from "@lib/contentSafety";
 import { updateTagCounts } from "@lib/tagUpdateHelper";
-import { resolveActivityTaxonomy } from "@lib/activityTaxonomy";
+import {
+  getActivityTaxonomyUpdateSelection,
+  resolveActivityTaxonomy,
+} from "@lib/activityTaxonomy";
 import {
   validatePollOptions,
   normalizePostEntities,
@@ -106,6 +109,7 @@ export async function PATCH(req, { params }) {
     }
 
     const { id } = params;
+    const body = await req.json();
     const {
       content,
       image,
@@ -119,7 +123,7 @@ export async function PATCH(req, { params }) {
       pollOptions,
       isPublic,
       ogMeta,
-    } = await req.json();
+    } = body;
 
     await connectMongoDB();
 
@@ -142,10 +146,10 @@ export async function PATCH(req, { params }) {
       return NextResponse.json({ message: "Forbidden" }, { status: 403 });
     }
 
-    const taxonomy = await resolveActivityTaxonomy({
-      topicPageId: topicPageId === undefined ? post.topicPageId : topicPageId,
-      communityId: communityId === undefined ? post.communityId : communityId,
-    });
+    const taxonomySelection = getActivityTaxonomyUpdateSelection(body, post);
+    const taxonomy = taxonomySelection.skipResolve
+      ? { topicPageId: post.topicPageId, communityId: post.communityId }
+      : await resolveActivityTaxonomy(taxonomySelection);
     if (taxonomy.error) {
       return NextResponse.json({ message: taxonomy.error }, { status: 400 });
     }

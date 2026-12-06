@@ -6,6 +6,8 @@ import { connectMongoDB } from "@lib/mongodb";
 import Community from "@models/community";
 import CommunitySubject from "@models/communitySubject";
 import { invalidateCommunityScopeCache } from "@lib/communityFeedScope";
+import { resolveActivityTaxonomy } from "@lib/activityTaxonomy";
+import { syncTopicPageCommunityIds } from "@lib/topicCommunitySync";
 import Post from "@models/post";
 import Wheel from "@models/wheel";
 import UnifiedList from "@models/unifiedlist";
@@ -15,7 +17,6 @@ import {
   COMMUNITY_CATEGORIES,
   computeSubjectOverlaps,
   getCommunityIdentityKeys,
-  isCommunityReadyToActivate,
   normalizeCommunityAliases,
   normalizeCommunitySlug,
   PILOT_COMMUNITIES,
@@ -246,7 +247,6 @@ async function addReadinessCounts(communities) {
         (directPostCounts.get(id) || 0) +
         (directWheelCounts.get(id) || 0) +
         (directListCounts.get(id) || 0);
-
       return {
         ...community,
         readiness: {
@@ -334,7 +334,7 @@ export async function POST(request) {
           {
             $setOnInsert: {
               ...pilot,
-              status: "draft",
+              status: "active",
               createdBy: session.user.email || null,
               updatedBy: session.user.email || null,
             },
@@ -359,7 +359,7 @@ export async function POST(request) {
 
     const community = await Community.create({
       ...validated.value,
-      status: "draft",
+      status: "active",
       createdBy: session.user.email || null,
       updatedBy: session.user.email || null,
     });
@@ -389,6 +389,7 @@ export async function PATCH(request) {
     const action = body.action || "update";
     const actor = session.user.email || null;
     const affectedSlugs = new Set([community.slug]);
+    const topicPageIdsToSync = new Set();
 
     if (action === "update") {
       const validated = validateInput({
@@ -414,12 +415,12 @@ export async function PATCH(request) {
       Object.assign(community, validated.value, { updatedBy: actor });
       community.moderation.reviewNotes = validated.value.reviewNotes;
     } else if (action === "activate") {
-      const linkedSubjectCount = await CommunitySubject.countDocuments({ communityId: community._id });
-      if (!isCommunityReadyToActivate(linkedSubjectCount)) {
-        return NextResponse.json(
-          { error: "Link at least one existing subject before activating this community." },
-          { status: 409 }
-        );
+      const primaryTopicPageIds = await CommunitySubject.find({
+        communityId: community._id,
+        isPrimary: true,
+      }).distinct("topicPageId");
+      for (const topicPageId of primaryTopicPageIds) {
+        topicPageIdsToSync.add(String(topicPageId));
       }
       community.status = "active";
       community.moderation.archivedReason = "";
@@ -427,6 +428,13 @@ export async function PATCH(request) {
       community.moderation.reviewedBy = actor;
       community.updatedBy = actor;
     } else if (action === "archive") {
+      const primaryTopicPageIds = await CommunitySubject.find({
+        communityId: community._id,
+        isPrimary: true,
+      }).distinct("topicPageId");
+      for (const topicPageId of primaryTopicPageIds) {
+        topicPageIdsToSync.add(String(topicPageId));
+      }
       community.status = "archived";
       community.moderation.archivedReason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
       community.moderation.reviewedAt = new Date();
@@ -440,6 +448,11 @@ export async function PATCH(request) {
       if (!target || target.status !== "active") {
         return NextResponse.json({ error: "The destination must be an active community." }, { status: 400 });
       }
+      const targetTaxonomy = await resolveActivityTaxonomy({ communityId: target._id });
+      if (targetTaxonomy.error) {
+        return NextResponse.json({ error: targetTaxonomy.error }, { status: 400 });
+      }
+
       affectedSlugs.add(target.slug);
 
       const absorbedAliases = normalizeCommunityAliases(
@@ -469,6 +482,9 @@ export async function PATCH(request) {
         CommunitySubject.find({ communityId: community._id }).lean(),
         CommunitySubject.find({ communityId: target._id }).lean(),
       ]);
+      for (const sourceLink of sourceLinks) {
+        topicPageIdsToSync.add(String(sourceLink.topicPageId));
+      }
       const targetByTopic = new Map(targetLinks.map((link) => [String(link.topicPageId), link]));
 
       for (const sourceLink of sourceLinks) {
@@ -489,9 +505,18 @@ export async function PATCH(request) {
         }
       }
       await Promise.all([
-        Post.updateMany({ communityId: community._id }, { $set: { communityId: target._id } }),
-        Wheel.updateMany({ communityId: community._id }, { $set: { communityId: target._id } }),
-        UnifiedList.updateMany({ communityId: community._id }, { $set: { communityId: target._id } }),
+        Post.updateMany(
+          { communityId: community._id, topicPageId: null },
+          { $set: { communityId: targetTaxonomy.communityId } }
+        ),
+        Wheel.updateMany(
+          { communityId: community._id, topicPageId: null },
+          { $set: { communityId: targetTaxonomy.communityId } }
+        ),
+        UnifiedList.updateMany(
+          { communityId: community._id, topicPageId: null },
+          { $set: { communityId: targetTaxonomy.communityId } }
+        ),
       ]);
 
       community.status = "merged";
@@ -505,6 +530,7 @@ export async function PATCH(request) {
     }
 
     await community.save();
+    await syncTopicPageCommunityIds([...topicPageIdsToSync]);
     invalidateCommunityScopeCache();
     affectedSlugs.add(community.slug);
     for (const slug of affectedSlugs) revalidatePath(`/c/${slug}`);

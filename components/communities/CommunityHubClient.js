@@ -18,6 +18,7 @@ import {
   Tv,
   Gamepad2,
   User as UserIcon,
+  Search,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import FollowButton from "@components/FollowButton";
@@ -185,6 +186,8 @@ export default function CommunityHubClient({
   const [followerCount, setFollowerCount] = useState(initialFollowerCount);
   const [sortTab, setSortTab] = useState("top"); // "top" | "recent"
   const [docFilter, setDocFilter] = useState("post,wheel,list");
+  const [searchInput, setSearchInput] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
 
@@ -388,6 +391,44 @@ export default function CommunityHubClient({
           </button>
         </div>
 
+        <form
+          className="flex items-center gap-2 border-b border-border/60 px-3 py-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setSearchQuery(searchInput.trim());
+          }}
+          role="search"
+        >
+          <Search size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            placeholder={`Search ${community.name}`}
+            aria-label={`Search ${community.name}`}
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchInput("");
+                setSearchQuery("");
+              }}
+              aria-label="Clear community search"
+              className="rounded-full p-1 text-muted-foreground hover:text-foreground"
+            >
+              <X size={15} />
+            </button>
+          )}
+          <button
+            type="submit"
+            className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
+          >
+            Search
+          </button>
+        </form>
+
         {/* Inline Quick Composer */}
         <div className="border-b border-border/60">
           <CreatePostTeaser
@@ -419,10 +460,11 @@ export default function CommunityHubClient({
         {/* Community Feed Stream */}
         <section aria-label="Community activity">
           <InfiniteFeedStream
-            key={`${community.id}-${sortTab}-${docFilter}`}
+            key={`${community.id}-${sortTab}-${docFilter}-${searchQuery}`}
             communityId={community.id}
             docType={docFilter}
             sort={sortTab === "recent" ? "recent" : ""}
+            q={searchQuery || null}
           />
         </section>
       </div>

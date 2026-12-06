@@ -56,6 +56,7 @@ export function useFeedCache({
   const [hasMore, setHasMore] = useState(
     initialNextCursor !== null
   );
+  const [relatedTail, setRelatedTail] = useState(null);
 
   // Track if initial load is done
   const initialLoadDone = useRef(false);
@@ -122,14 +123,16 @@ export function useFeedCache({
         const newItems = data.items || [];
         const nextCursor = data.nextCursor || null;
         const more = Boolean(data.hasMore && nextCursor && newItems.length > 0);
+        const nextRelatedTail = !cursor ? (data.relatedTail || null) : null;
 
         const getItemKey = (item) => `${item._docType || item.docType || "item"}:${item._id || item.id}`;
 
         // Store in cache
         if (!cursor) {
           // First load: replace cache
-          feedCache.set(type, externalId, tag, newItems, nextCursor, userId, docType, q, communityId, cacheScope);
+          feedCache.set(type, externalId, tag, newItems, nextCursor, userId, docType, q, communityId, cacheScope, nextRelatedTail);
           setItems(newItems);
+          setRelatedTail(nextRelatedTail);
         } else {
           // Pagination: append to cache with namespaced deduplication
           setItems((prev) => {
@@ -177,6 +180,7 @@ export function useFeedCache({
   const refresh = useCallback(() => {
     feedCache.clear(type, externalId, tag, userId, docType, q, communityId, cacheScope);
     cursorRef.current = null;
+    setRelatedTail(null);
     setLoading(true);
     fetchFeed(null);
   }, [type, externalId, tag, userId, docType, q, communityId, cacheScope, fetchFeed]);
@@ -232,6 +236,7 @@ export function useFeedCache({
     if (cachedItems && cachedItems.length > 0) {
       // Show cached items immediately
       setItems(cachedItems);
+      setRelatedTail(feedCache.getRelatedTail(type, externalId, tag, userId, docType, q, communityId, cacheScope));
       const lastCursor = feedCache.getLastCursor(type, externalId, tag, userId, docType, q, communityId, cacheScope);
       cursorRef.current = lastCursor;
       setHasMore(lastCursor !== null);
@@ -260,6 +265,7 @@ export function useFeedCache({
 
   return {
     items,
+    relatedTail,
     loading,
     error,
     hasMore,

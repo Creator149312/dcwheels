@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import Community from "../../models/community.js";
 import CommunitySubject from "../../models/communitySubject.js";
+import TopicPage from "../../models/topicpage.js";
 import Post from "../../models/post.js";
 import Wheel from "../../models/wheel.js";
 import UnifiedList from "../../models/unifiedlist.js";
@@ -9,7 +10,11 @@ import Follow from "../../models/follow.js";
 import QuizCompletion from "../../models/quizCompletion.js";
 import WheelAnalytics from "../../models/wheelAnalytics.js";
 import { feedCache } from "../../lib/feedCache.js";
-import { resolveActivityTaxonomy } from "../../lib/activityTaxonomy.js";
+import {
+  getActivityTaxonomyUpdateSelection,
+  resolveActivityTaxonomy,
+} from "../../lib/activityTaxonomy.js";
+import { syncTopicPageCommunityId } from "../../lib/topicCommunitySync.js";
 import {
   buildCommunityActivityMatchers,
   computeSubjectOverlaps,
@@ -18,7 +23,6 @@ import {
   getTopicPageTitle,
   getUnambiguousCommunityId,
   inferCommunitySuggestionFromTextAndTags,
-  isCommunityReadyToActivate,
   matchCommunityFromText,
   normalizeCommunitySlug,
   PILOT_COMMUNITIES,
@@ -26,7 +30,7 @@ import {
   resolveSubjectCommunityMatch,
 } from "../../lib/communityUtils.mjs";
 
-test("community identity is normalized and draft is the safe default", async () => {
+test("community identity is normalized and active is the default", async () => {
   const community = new Community({
     name: " Pokémon ",
     categories: ["anime", "game", "anime"],
@@ -38,7 +42,7 @@ test("community identity is normalized and draft is the safe default", async () 
   assert.equal(community.slug, "pokemon");
   assert.deepEqual(community.aliases, ["pocket-monsters"]);
   assert.deepEqual(community.categories, ["anime", "game"]);
-  assert.equal(community.status, "draft");
+  assert.equal(community.status, "active");
 });
 
 test("communities require at least one supported category", async () => {
@@ -58,11 +62,11 @@ test("merged communities require a destination", async () => {
   await assert.rejects(community.validate(), /Merged communities must specify a destination/);
 });
 
-test("pilot communities have canonical unique slugs and start as drafts", () => {
+test("pilot communities have canonical unique slugs and start active", () => {
   const slugs = PILOT_COMMUNITIES.map((community) => community.slug);
 
   assert.equal(new Set(slugs).size, PILOT_COMMUNITIES.length);
-  assert.ok(PILOT_COMMUNITIES.every((community) => community.status === "draft"));
+  assert.ok(PILOT_COMMUNITIES.every((community) => community.status === "active"));
   assert.equal(normalizeCommunitySlug("Pokémon"), "pokemon");
 });
 
@@ -113,6 +117,13 @@ test("activity taxonomy accepts only one optional destination", async () => {
     { error: "Choose either a Topic Page or a Community, not both." }
   );
   assert.deepEqual(
+    await resolveActivityTaxonomy({
+      topicPageId: new TopicPage()._id,
+      communityId: new Community()._id,
+    }),
+    { error: "Choose either a Topic Page or a Community, not both." }
+  );
+  assert.deepEqual(
     await resolveActivityTaxonomy({ topicPageId: "not-an-object-id" }),
     { error: "Select a valid Topic Page." }
   );
@@ -122,7 +133,20 @@ test("activity taxonomy accepts only one optional destination", async () => {
   );
 });
 
-test("activity models reject records with both taxonomy destinations", async () => {
+test("activity taxonomy rejects an explicitly selected inactive Community", async () => {
+  const originalExists = Community.exists;
+  Community.exists = async () => false;
+  try {
+    assert.deepEqual(
+      await resolveActivityTaxonomy({ communityId: new Community()._id }),
+      { error: "Only active communities can be selected." }
+    );
+  } finally {
+    Community.exists = originalExists;
+  }
+});
+
+test("activity models allow a derived Community alongside a Topic Page", async () => {
   const destinations = {
     communityId: new Community()._id,
     topicPageId: new Post()._id,
@@ -135,7 +159,133 @@ test("activity models reject records with both taxonomy destinations", async () 
 
   for (const [Model, requiredFields] of examples) {
     const activity = new Model({ ...requiredFields, ...destinations });
-    await assert.rejects(activity.validate(), /Choose either a Topic Page or a Community/);
+    await activity.validate();
+  }
+});
+
+test("topic-only activity taxonomy derives its active primary Community", async () => {
+  const topicPageId = new TopicPage()._id;
+  const communityId = new Community()._id;
+  const originals = {
+    topicExists: TopicPage.exists,
+    subjectFindOne: CommunitySubject.findOne,
+    communityExists: Community.exists,
+  };
+  let primaryLink = { communityId };
+  let communityIsActive = true;
+
+  TopicPage.exists = async () => true;
+  CommunitySubject.findOne = () => ({
+    select() {
+      return {
+        lean: async () => primaryLink,
+      };
+    },
+  });
+  Community.exists = async () => communityIsActive;
+
+  try {
+    assert.deepEqual(await resolveActivityTaxonomy({ topicPageId }), {
+      topicPageId,
+      communityId,
+    });
+
+    communityIsActive = false;
+    assert.deepEqual(await resolveActivityTaxonomy({ topicPageId }), {
+      topicPageId,
+      communityId: null,
+    });
+
+    communityIsActive = true;
+    primaryLink = null;
+    assert.deepEqual(await resolveActivityTaxonomy({ topicPageId }), {
+      topicPageId,
+      communityId: null,
+    });
+  } finally {
+    TopicPage.exists = originals.topicExists;
+    CommunitySubject.findOne = originals.subjectFindOne;
+    Community.exists = originals.communityExists;
+  }
+});
+
+test("activity taxonomy update selection preserves omitted taxonomy only for non-taxonomy edits", () => {
+  const topicPageId = new TopicPage()._id;
+  const communityId = new Community()._id;
+
+  assert.deepEqual(
+    getActivityTaxonomyUpdateSelection({}, { topicPageId, communityId }),
+    { topicPageId, communityId, skipResolve: true }
+  );
+  assert.deepEqual(
+    getActivityTaxonomyUpdateSelection({ topicPageId: null }, { topicPageId, communityId }),
+    { topicPageId: null, communityId: null, skipResolve: false }
+  );
+  assert.deepEqual(
+    getActivityTaxonomyUpdateSelection({ topicPageId }, { topicPageId: null, communityId: null }),
+    { topicPageId, communityId: null, skipResolve: false }
+  );
+  assert.deepEqual(
+    getActivityTaxonomyUpdateSelection({ communityId }, { topicPageId, communityId: null }),
+    { topicPageId: null, communityId, skipResolve: false }
+  );
+  assert.deepEqual(
+    getActivityTaxonomyUpdateSelection({ topicPageId: null, communityId: null }, { topicPageId, communityId }),
+    { topicPageId: null, communityId: null, skipResolve: false }
+  );
+});
+
+test("topic Community synchronization updates all activity collections", async () => {
+  const topicPageId = new TopicPage()._id;
+  const communityId = new Community()._id;
+  const originals = {
+    topicExists: TopicPage.exists,
+    subjectFindOne: CommunitySubject.findOne,
+    communityExists: Community.exists,
+    postUpdateMany: Post.updateMany,
+    wheelUpdateMany: Wheel.updateMany,
+    listUpdateMany: UnifiedList.updateMany,
+  };
+  const updates = [];
+
+  TopicPage.exists = async () => true;
+  CommunitySubject.findOne = () => ({
+    select() {
+      return {
+        lean: async () => ({ communityId }),
+      };
+    },
+  });
+  Community.exists = async () => true;
+  for (const [Model, collection] of [
+    [Post, "posts"],
+    [Wheel, "wheels"],
+    [UnifiedList, "lists"],
+  ]) {
+    Model.updateMany = async (filter, update) => {
+      updates.push({ collection, filter, update });
+      return { modifiedCount: 1 };
+    };
+  }
+
+  try {
+    const result = await syncTopicPageCommunityId(topicPageId);
+    assert.deepEqual(result, {
+      communityId,
+      updated: { posts: 1, wheels: 1, lists: 1 },
+    });
+    assert.equal(updates.length, 3);
+    assert.ok(updates.every(({ filter, update }) =>
+      String(filter.topicPageId) === String(topicPageId) &&
+      String(update.$set.communityId) === String(communityId)
+    ));
+  } finally {
+    TopicPage.exists = originals.topicExists;
+    CommunitySubject.findOne = originals.subjectFindOne;
+    Community.exists = originals.communityExists;
+    Post.updateMany = originals.postUpdateMany;
+    Wheel.updateMany = originals.wheelUpdateMany;
+    UnifiedList.updateMany = originals.listUpdateMany;
   }
 });
 
@@ -197,11 +347,6 @@ test("subject inference requires exactly one active community", () => {
   assert.equal(getUnambiguousCommunityId(["community-a", "community-a"]), "community-a");
   assert.equal(getUnambiguousCommunityId(["community-a", "community-b"]), null);
   assert.equal(getUnambiguousCommunityId([]), null);
-});
-
-test("community activation requires at least one linked subject", () => {
-  assert.equal(isCommunityReadyToActivate(1), true);
-  assert.equal(isCommunityReadyToActivate(0), false);
 });
 
 test("CommunitySubject defaults isPrimary to true and enforces partial unique primary index", () => {
@@ -288,34 +433,9 @@ test("buildCommunityActivityMatchers uses scalar Community and linked Topic Page
   assert.deepEqual(matchers.postFilter.$or[1], {
     topicPageId: { $in: ["topic-obj-1"] },
   });
-  const postLegacyClauses = matchers.postFilter.$or.slice(2);
-  const wheelLegacyClauses = matchers.wheelFilter.$or.slice(2);
-  const listLegacyClauses = matchers.listFilter.$or.slice(2);
-  for (const clause of [
-    ...postLegacyClauses,
-    ...wheelLegacyClauses,
-    ...listLegacyClauses,
-  ]) {
-    assert.deepEqual(clause.$and[0], {
-      communityId: null,
-      topicPageId: null,
-    });
-  }
-  assert.ok(
-    postLegacyClauses.some((clause) =>
-      clause.$and[1]["contentRef.externalId"]?.$in?.includes(3328)
-    )
-  );
-  assert.ok(
-    wheelLegacyClauses.some((clause) =>
-      clause.$and[1].relatedTopics?.$elemMatch?.id?.$in?.includes("topic-obj-1")
-    )
-  );
-  assert.ok(
-    listLegacyClauses.some((clause) =>
-      clause.$and[1].items?.$elemMatch?.entityId?.$in?.includes(3328)
-    )
-  );
+  assert.equal(matchers.postFilter.$or.length, 2);
+  assert.equal(matchers.wheelFilter.$or.length, 2);
+  assert.equal(matchers.listFilter.$or.length, 2);
   assert.ok(!matchers.postFilter.$or.some((clause) => clause.tags));
   assert.ok(!matchers.wheelFilter.$or.some((clause) => clause.tags));
   assert.ok(!matchers.listFilter.$or.some((clause) => clause.tags));

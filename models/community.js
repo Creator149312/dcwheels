@@ -28,7 +28,7 @@ const CommunitySchema = new Schema(
     status: {
       type: String,
       enum: ["draft", "active", "archived", "merged"],
-      default: "draft",
+      default: "active",
       index: true,
     },
     mergedInto: {

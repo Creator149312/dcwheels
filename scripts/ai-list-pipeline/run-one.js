@@ -33,15 +33,6 @@ function restoreLogs() {
   console.warn = ORIGINAL_WARN;
 }
 
-function normalizeTags(tags) {
-  if (!tags) return ["ai-curated", "movies", "tmdb-verified"];
-  if (Array.isArray(tags)) return tags.map((t) => t.trim().toLowerCase()).filter(Boolean);
-  return String(tags)
-    .split(",")
-    .map((t) => t.trim().toLowerCase())
-    .filter(Boolean);
-}
-
 async function main() {
   const stdin = await readStdin();
   let payload;
@@ -64,7 +55,6 @@ async function main() {
       typeof payload.description === "string" && payload.description.trim()
         ? payload.description.trim()
         : `Curated list of movies for "${title}".`,
-    tags: normalizeTags(payload.tags),
   };
   const context = typeof payload.context === "string" ? payload.context.trim() : "";
   const dryRun = !!payload.dryRun;
@@ -113,7 +103,6 @@ async function main() {
           description: idea.description,
           itemCount: verified.length,
           items: verified,
-          tags: idea.tags,
           source: "ai-curated",
         },
       }) + "\n"

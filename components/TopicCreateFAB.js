@@ -71,7 +71,6 @@ export default function TopicCreateFAB({ tag, tagDisplay, contentRef = null }) {
           image: null,
           hasPoll: true,
           pollOptions: filled.map((text) => ({ text: text.trim(), voteCount: 0 })),
-          tags: [tag],
           contentRef: contentRef || null,
           isPublic: true,
         }),

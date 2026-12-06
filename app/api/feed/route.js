@@ -68,11 +68,13 @@ export async function GET(req) {
     // Return only the first 'limit' items to client
     const items = allItems.slice(0, limit);
     const nextCursor = allItems.nextCursor || null;
+    const relatedTail = allItems.relatedTail || null;
 
     const res = NextResponse.json({ 
       items, 
       nextCursor,
-      hasMore: Boolean(nextCursor && items.length > 0) 
+      hasMore: Boolean(nextCursor && items.length > 0),
+      ...(relatedTail ? { relatedTail } : {})
     });
 
     // Page 1 public edge caching (thundering herd protection)

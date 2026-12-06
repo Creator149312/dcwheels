@@ -101,7 +101,6 @@ export async function POST(req) {
     description: description?.trim() ?? "",
     data: segments,
     wheelType: "quiz",
-    tags: Array.isArray(tags) ? tags : [],
     createdBy: "admin",
     ...(adminUserId ? { userId: adminUserId } : {}),
     wheelData: DEFAULT_WHEEL_DATA,

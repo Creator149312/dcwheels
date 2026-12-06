@@ -5,13 +5,7 @@ import SearchDiscovery from "@components/search/SearchDiscovery";
 import SearchResultsHeader from "@components/search/SearchResultsHeader";
 import SearchTabs from "@components/search/SearchTabs";
 
-const TOPIC_TYPES = {
-  topics: null,
-  anime: "anime",
-  movie: "movie",
-  game: "game",
-  character: "character",
-};
+const TOPIC_TYPES = new Set(["topics", "anime", "movie", "game", "character"]);
 
 const FEED_PAGE_SIZE = 8;
 
@@ -46,53 +40,22 @@ export default async function Page({ searchParams }) {
     (typeof resolvedSearchParams.type === "string" && resolvedSearchParams.type) ||
     (typeof resolvedSearchParams.tab === "string" && resolvedSearchParams.tab) ||
     "top";
-  const activeType = rawType === "wheel" ? "wheels" : rawType === "posts" ? "top" : rawType;
-
-  let docType = "post,wheel,list";
-  let feedType = null;
-
-  if (activeType === "wheels") {
-    docType = "wheel";
-  } else if (activeType === "lists") {
-    docType = "list";
-  } else if (Object.prototype.hasOwnProperty.call(TOPIC_TYPES, activeType)) {
-    docType = "topic";
-    feedType = TOPIC_TYPES[activeType];
-  }
+  const isTopicSearch = TOPIC_TYPES.has(rawType);
+  const activeType = isTopicSearch ? "topics" : "top";
+  const docType = isTopicSearch ? "topic" : "post,wheel,list";
 
   const allItems = await getFeedItemsSafe({
     q: searchtitle,
-    type: feedType,
     docType,
-    limit: FEED_PAGE_SIZE + 1,
+    limit: FEED_PAGE_SIZE,
   });
 
   const items = allItems.slice(0, FEED_PAGE_SIZE);
+  const initialNextCursor = allItems.nextCursor || null;
 
-  let initialNextCursor = null;
-  if (docType === "list" || docType === "topic" || docType === "wheel") {
-    const nextItem = allItems.length > FEED_PAGE_SIZE ? allItems[FEED_PAGE_SIZE] : null;
-    if (nextItem) {
-      const scoreOrDate =
-        docType === "topic"
-          ? nextItem.createdAt
-          : nextItem.hotScore ?? nextItem.createdAt;
-      initialNextCursor = `${scoreOrDate}|${nextItem._id || nextItem.id}`;
-    }
-  } else {
-    const nextItem =
-      allItems.slice(FEED_PAGE_SIZE).find((item) => {
-        const itemType = item._docType || item.docType;
-        return itemType !== "list" && itemType !== "topic";
-      }) || null;
-    const hasInjectedSlot = items.some((item) => {
-      const itemType = item.docType || item._docType;
-      return itemType === "list" || itemType === "topic";
-    });
-    if (nextItem) {
-      initialNextCursor = `${nextItem.hotScore ?? nextItem.createdAt}|${nextItem._id || nextItem.id}|${hasInjectedSlot ? 1 : 0}`;
-    }
-  }
+  const emptyMessage = isTopicSearch
+    ? "No topics found matching this search."
+    : "No results found. Try another search term or check back later!";
 
   return (
     <main className="mx-auto max-w-2xl px-0 py-2 sm:py-6">
@@ -106,8 +69,8 @@ export default async function Page({ searchParams }) {
         initialItems={JSON.parse(JSON.stringify(items))}
         initialNextCursor={initialNextCursor}
         q={searchtitle}
-        type={feedType}
         docType={docType}
+        emptyMessage={emptyMessage}
       />
     </main>
   );

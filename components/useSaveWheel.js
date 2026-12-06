@@ -44,7 +44,22 @@ function getSegmentColor(segment, index, segColors) {
   return FALLBACK_COLORS[index % FALLBACK_COLORS.length];
 }
 
-function drawWheelPreview(canvas, wheel) {
+async function loadPreviewImage(src) {
+  const image = new Image();
+  image.crossOrigin = "anonymous";
+  image.src = src;
+  await image.decode();
+  return image;
+}
+
+function drawImageCover(ctx, image, x, y, size) {
+  const scale = Math.max(size / image.naturalWidth, size / image.naturalHeight);
+  const width = image.naturalWidth * scale;
+  const height = image.naturalHeight * scale;
+  ctx.drawImage(image, x + (size - width) / 2, y + (size - height) / 2, width, height);
+}
+
+async function drawWheelPreview(canvas, wheel) {
   const ctx = canvas.getContext("2d");
   if (!ctx) {
     throw new Error("Canvas context is not available");
@@ -112,9 +127,8 @@ function drawWheelPreview(canvas, wheel) {
 
   // Draw inner radius (donut hole) or center cap
   const innerRadiusPercent = wheelData?.innerRadius || 0;
+  const innerRadiusPx = radius * (Math.min(innerRadiusPercent, 60) / 100);
   if (innerRadiusPercent > 0) {
-    const minInnerPercent = Math.min(innerRadiusPercent, 60);
-    const innerRadiusPx = radius * (minInnerPercent / 100);
     ctx.beginPath();
     ctx.arc(center, center, innerRadiusPx, 0, Math.PI * 2);
     ctx.fillStyle = "#f8fafc";
@@ -132,8 +146,21 @@ function drawWheelPreview(canvas, wheel) {
     ctx.stroke();
   }
 
-  // Center Text Branding
-  if (wheelData?.centerText) {
+  if (wheelData?.centerImage && innerRadiusPercent > 0) {
+    const centerImage = await loadPreviewImage(wheelData.centerImage);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(center, center, innerRadiusPx, 0, Math.PI * 2);
+    ctx.clip();
+    drawImageCover(
+      ctx,
+      centerImage,
+      center - innerRadiusPx,
+      center - innerRadiusPx,
+      innerRadiusPx * 2
+    );
+    ctx.restore();
+  } else if (wheelData?.centerText) {
     ctx.fillStyle = "#0f172a";
     ctx.font = `bold ${isSmallCanvas ? 14 : 20}px sans-serif`;
     ctx.textAlign = "center";
@@ -161,38 +188,33 @@ async function canvasToBlob(canvas) {
   });
 }
 
-// Generates a crisp 640x640 wheel preview offscreen and uploads it asynchronously in the background
-function triggerBackgroundPreviewUpload(wheelId, wheelDataToDraw) {
-  if (typeof window === "undefined" || !wheelId) return;
+async function uploadWheelPreview(wheelId, wheelDataToDraw) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 640;
+  await drawWheelPreview(canvas, wheelDataToDraw);
+  const blob = await canvasToBlob(canvas);
 
-  // Run in next microtask / idle so it never delays navigation or UI feedback
-  const runner = async () => {
-    try {
-      const canvas = document.createElement("canvas");
-      // Render at native 640x640 resolution for crisp Retina display & downscaling
-      canvas.width = 640;
-      canvas.height = 640;
-      drawWheelPreview(canvas, wheelDataToDraw);
-      const blob = await canvasToBlob(canvas);
+  const form = new FormData();
+  form.append("wheelId", wheelId);
+  form.append("file", new File([blob], `${wheelId}.webp`, { type: "image/webp" }));
 
-      const form = new FormData();
-      form.append("wheelId", wheelId);
-      form.append("file", new File([blob], `${wheelId}.webp`, { type: "image/webp" }));
+  const response = await fetch("/api/wheel-preview", {
+    method: "POST",
+    body: form,
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.success || !result.wheelPreview) {
+    throw new Error(result.error || "Failed to save the wheel preview.");
+  }
+  return result.wheelPreview;
+}
 
-      await fetch("/api/wheel-preview", {
-        method: "POST",
-        body: form,
-        keepalive: true,
-      });
-    } catch (previewErr) {
-      console.warn("Background preview generation/upload failed:", previewErr);
-    }
-  };
-
-  if ("requestIdleCallback" in window) {
-    window.requestIdleCallback(runner, { timeout: 2000 });
-  } else {
-    setTimeout(runner, 0);
+async function saveWheelPreviewAfterSave(wheelId, wheelData) {
+  try {
+    return await uploadWheelPreview(wheelId, wheelData);
+  } catch (error) {
+    throw new Error(`Wheel was saved, but its preview could not be saved: ${error.message}`);
   }
 }
 
@@ -406,8 +428,7 @@ export function useSaveWheel({ createdBy, segData, wheelData, wheelType }) {
             selectedWheel.updatedAt = resObj.updatedAt;
           }
 
-          // Trigger high-res preview upload in the background (non-blocking)
-          triggerBackgroundPreviewUpload(selectedWheel._id, { data, wheelData: wheelDataToStore });
+          await saveWheelPreviewAfterSave(selectedWheel._id, { data, wheelData: wheelDataToStore });
 
           router.push(
             sessionData?.user?.username
@@ -457,8 +478,7 @@ export function useSaveWheel({ createdBy, segData, wheelData, wheelType }) {
           toast.error("Failed to Create Wheel");
           return false;
         } else {
-          // Trigger high-res preview upload in the background (non-blocking)
-          triggerBackgroundPreviewUpload(resObj.creationID, { data, wheelData: wheelDataToStore });
+          await saveWheelPreviewAfterSave(resObj.creationID, { data, wheelData: wheelDataToStore });
 
           router.push(
             sessionData?.user?.username
@@ -469,7 +489,9 @@ export function useSaveWheel({ createdBy, segData, wheelData, wheelType }) {
         }
       }
     } catch (err) {
-      setError(err.message || "An unexpected error occurred");
+      const message = err.message || "An unexpected error occurred";
+      setError(message);
+      toast.error(message);
       return false;
     } finally {
       setIsSaving(false);

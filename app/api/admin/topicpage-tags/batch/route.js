@@ -172,10 +172,6 @@ export async function POST(req) {
         const title = getTitle(doc);
         try {
           const tags = await generateTagsForDoc(doc);
-          await TopicPage.updateOne(
-            { _id: doc._id },
-            { $addToSet: { tags: { $each: tags } } }
-          );
           done++;
           succeeded++;
           send({ type: "progress", id: String(doc._id), title, tags, done, total });

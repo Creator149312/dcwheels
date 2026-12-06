@@ -3,7 +3,7 @@
  * POST /api/admin/ai-wheel-generator/create
  *
  * Creates the final wheel and page document.
- * Body: { title, description, segments, tags, slug, indexed? }
+ * Body: { title, description, segments, slug, indexed? }
  * Returns: { wheelId, pageId, slug, url }
  */
 
@@ -14,7 +14,7 @@ import { requireAdminSession } from "@utils/auth/adminAccess";
 import { connectMongoDB } from "@lib/mongodb";
 import Wheel from "@models/wheel";
 import Page from "@models/page";
-import { slugify, normalizeTag } from "@lib/slug";
+import { slugify } from "@lib/slug";
 
 async function requireAuth() {
   const session = await getServerSession(authOptions);
@@ -49,7 +49,6 @@ export async function POST(request) {
       shortDescription,
       contentParagraphs = [],
       segments,
-      tags = [],
       slug,
       indexed = false,
     } = await request.json();
@@ -85,10 +84,6 @@ export async function POST(request) {
       description: shortDescription,
       data: segments.map((seg) => ({ text: seg.text })),
       createdBy: session.user.email,
-      tags: tags
-        .map((t) => normalizeTag(t))
-        .filter(Boolean)
-        .slice(0, 15),
       wheelData: {
         segColors: generateDefaultColors(segments.length),
         spinDuration: 5,

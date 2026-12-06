@@ -232,7 +232,6 @@ async function runBot() {
             expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
             title: postData.title,
             content: postData.content,
-            tags: [type, "discussion", postData.category?.toLowerCase().replace(/\s+/g, "-") || "debate"],
             isPublic: true,
             hasPoll: true,
             pollOptions: postData.pollOptions,

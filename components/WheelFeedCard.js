@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -10,7 +10,6 @@ import { timeAgo } from "@utils/HelperFunctions";
 import { Play, ChevronRight, Users, MessageCircle } from "lucide-react";
 import WheelMenu from "./WheelMenu";
 import { getWheelUrl } from "@utils/UrlHandler";
-import { formatTopicTagLabel } from "@lib/slug";
 import ReactionButton from "@components/ReactionButton";
 import SharePopup from "@components/SharePopup";
 import QuoteRemixMenu from "@components/QuoteRemixMenu";
@@ -29,6 +28,10 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
     if (!full) return null;
     return full.endsWith(".webp") ? full.replace(".webp", "-thumb.webp") : full;
   });
+  useEffect(() => {
+    const full = wheel.wheelPreview || null;
+    setImgSrc(full ? (full.endsWith(".webp") ? full.replace(".webp", "-thumb.webp") : full) : null);
+  }, [wheel._id, wheel.wheelPreview]);
   
   // UNIFIED ROUTING: Prefer slug (official/indexed) -> fallback to ID (user/fresh).
   const wheelUrl = getWheelUrl(wheel);
@@ -46,14 +49,6 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
       wheel.community?.name &&
       String(wheel.community.id || wheel.communityId || "") !== String(currentCommunityId || "")
   );
-  const primaryHeaderTag = !showCommunityBadge
-    ? (wheel.tags || []).find((tag) => {
-        if (!tag) return false;
-        const clean = String(tag).trim();
-        return clean.length >= 2 && !/^\d+[-_]/.test(clean);
-      }) || null
-    : null;
-
   const firstLetter = authorName.charAt(0).toUpperCase();
   const handleRemixWheel = () => {
     router.push(`/wheels/create?remix=${encodeURIComponent(wheel._id || wheel.id)}`);
@@ -91,18 +86,6 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
                   >
                     <Users size={12} className="shrink-0" />
                     <span className="truncate">{wheel.community.name}</span>
-                  </Link>
-                </>
-              )}
-              {primaryHeaderTag && (
-                <>
-                  <ChevronRight size={14} className="text-muted-foreground/50 shrink-0 -mx-0.5" />
-                  <Link
-                    href={`/search?q=${encodeURIComponent(primaryHeaderTag)}`}
-                    className="font-bold text-foreground/85 hover:text-primary hover:underline transition truncate max-w-[155px] sm:max-w-[220px]"
-                    title={formatTopicTagLabel(primaryHeaderTag)}
-                  >
-                    {formatTopicTagLabel(primaryHeaderTag)}
                   </Link>
                 </>
               )}

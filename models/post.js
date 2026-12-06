@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { calculateHotScore } from "../lib/hotScore.js";
 import { isPostDiscoverable } from "../lib/discoverability.js";
+import { freezeTagUpdate } from "../lib/tagWriteFreeze.js";
 const { Schema, models } = mongoose;
 
 /**
@@ -346,11 +347,14 @@ postSchema.index(
 
 postSchema.pre("validate", function () {
   this.isDiscoverable = isPostDiscoverable(this);
-  if (this.communityId != null && this.topicPageId != null) {
-    this.invalidate("communityId", "Choose either a Topic Page or a Community, not both.");
-  }
   if (this.isNew) this.tags = [];
 });
+
+for (const hook of ["updateOne", "updateMany", "findOneAndUpdate"]) {
+  postSchema.pre(hook, function () {
+    this.setUpdate(freezeTagUpdate(this.getUpdate()));
+  });
+}
 
 // PARTIAL INDEXES (Top-tier optimization used by X/Threads): 
 // These indexes only include "live" public content. They are smaller, faster, 
@@ -430,50 +434,11 @@ postSchema.pre("save", async function (next) {
 });
 
 postSchema.post("save", function () {
-  const wasLive = this._oldState
-    ? this._oldState.isPublic &&
-      !this._oldState.isDeleted &&
-      !this._oldState.shadowBanned
-    : false;
-  const isLive = this.isPublic && !this.isDeleted && !this.shadowBanned;
-
-  const currentTags = this.tags || [];
-  const oldTags = this._oldState?.tags || [];
-
-  if (!(!wasLive && isLive) && !(wasLive && !isLive) && !(wasLive && isLive)) {
-    return;
-  }
-
-  import("../lib/tagUpdateHelper.js")
-    .then(({ updateTagCounts }) => {
-      if (!wasLive && isLive) {
-        return updateTagCounts(currentTags, 1, "askCount");
-      }
-      if (wasLive && !isLive) {
-        return updateTagCounts(oldTags, -1, "askCount");
-      }
-      const added = currentTags.filter((t) => !oldTags.includes(t));
-      const removed = oldTags.filter((t) => !currentTags.includes(t));
-      return Promise.all([
-        added.length > 0 ? updateTagCounts(added, 1, "askCount") : null,
-        removed.length > 0 ? updateTagCounts(removed, -1, "askCount") : null,
-      ]);
-    })
-    .catch((err) => {
-      console.error("Error in post post-save hook:", err);
-    });
+  return;
 });
 
 postSchema.post("remove", async function () {
-  try {
-    const isLive = this.isPublic && !this.isDeleted && !this.shadowBanned;
-    if (isLive) {
-      const { updateTagCounts } = await import("../lib/tagUpdateHelper.js");
-      await updateTagCounts(this.tags, -1, "askCount");
-    }
-  } catch (err) {
-    console.error("Error in post post-remove hook:", err);
-  }
+  return;
 });
 
 const Post = models.Post || mongoose.model("Post", postSchema);

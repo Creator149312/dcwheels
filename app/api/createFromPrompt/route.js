@@ -14,7 +14,7 @@ You are generating a wheel JSON. Output ONLY valid JSON. No prose.
 
 Requirements:
 - Use a single top-level key formed from the prompt in snake_case, ending with "_picker_wheel".
-- Include: title, description, tags (3-4 in lowercase), content (3 paragraphs), number of segments (max 40 entries based on query).
+- Include: title, description, content (3 paragraphs), number of segments (max 40 entries based on query).
 - Segments must be short strings, relevant to the prompt, no duplicates.
 - Keep descriptions friendly and concise.
 
@@ -23,7 +23,6 @@ Example format:
   "european_roulette_picker_wheel": {
     "title": "European Roulette Picker Wheel",
     "description": "Spin the wheel to simulate the European Roulette game...",
-    "tags": ["games", "numbers"],
     "content": [
       { "type": "paragraph", "text": "Paragraph one..." },
       { "type": "paragraph", "text": "Paragraph two..." }
@@ -66,7 +65,6 @@ Output JSON only.
       !data ||
       !data.title ||
       !data.description ||
-      !Array.isArray(data.tags) ||
       !Array.isArray(data.content) ||
       !Array.isArray(data.segments)
     ) {

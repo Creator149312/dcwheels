@@ -197,30 +197,8 @@ export async function POST(req) {
 
 // ── PATCH: save tags to a TopicPage ─────────────────────────────────────────
 export async function PATCH(req) {
-  if (!(await requireAdmin(req)))
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  await connectMongoDB();
-  const { id, tags } = await req.json();
-  if (!id || !Array.isArray(tags))
-    return NextResponse.json({ error: "Missing id or tags" }, { status: 400 });
-
-  const cleaned = tags
-    .map((t) =>
-      String(t)
-        .toLowerCase()
-        .trim()
-        .replace(/[^a-z0-9\s-]/g, "")
-        .replace(/[\s-]+/g, "-")
-        .replace(/(^-|-$)/g, "")
-    )
-    .filter((t) => t.length > 0);
-
-  await TopicPage.updateOne(
-    { _id: id },
-    { $addToSet: { tags: { $each: cleaned } } }
+  return NextResponse.json(
+    { error: "Topic tag writes are frozen." },
+    { status: 410 }
   );
-  // Return the full updated tags array
-  const updated = await TopicPage.findById(id).select("tags").lean();
-  return NextResponse.json({ id, tags: updated.tags });
 }
