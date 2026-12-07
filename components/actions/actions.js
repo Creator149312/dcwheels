@@ -1237,7 +1237,7 @@ export async function getWheelMeta(wheelId, userId = null) {
       .select("view_count spin_count segmentHits lastSpunAt")
       .lean(),
     Wheel.findOne(wheelFilter)
-      .select("userId isPublic isDeleted likeCount commentCount")
+      .select("userId isPublic isDeleted likeCount commentCount shareCount forkCount")
       .lean(),
     userObjectId
       ? Reaction.findOne({
@@ -1262,6 +1262,8 @@ export async function getWheelMeta(wheelId, userId = null) {
       topSegments: extractTopSegments(analytics?.segmentHits, 5),
     },
     commentCount: wheelDoc?.commentCount || 0,
+    shareCount: wheelDoc?.shareCount || 0,
+    forkCount: wheelDoc?.forkCount || 0,
     reactions: { like: wheelDoc?.likeCount || 0 },
     reactedByUser: { like: !!userReact },
   };

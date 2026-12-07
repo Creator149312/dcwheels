@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useRef, useEffect, useCallback } from "react";
+import { useMemo, useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
@@ -9,7 +9,6 @@ import { usePostComposer } from "@app/PostComposerProvider";
 import {
   Home,
   Disc3,
-  BookMarked,
   Bookmark,
   Plus,
   MessageCircle,
@@ -24,37 +23,20 @@ export default function LeftSidebar({ isOpen, onClose }) {
   const openLoginPrompt = useLoginPrompt();
   const openPostComposer = usePostComposer();
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
-  const [followedCommunities, setFollowedCommunities] = useState([]);
+  const [communities, setCommunities] = useState([]);
   const createMenuRef = useRef(null);
 
-  const loadFollowedCommunities = useCallback(() => {
-    if (sessionStatus !== "authenticated") {
-      setFollowedCommunities([]);
-      return;
-    }
-    fetch("/api/communities?followed=1")
+  useEffect(() => {
+    if (sessionStatus === "loading") return;
+    fetch("/api/communities?sidebar=1")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (Array.isArray(data?.communities)) {
-          setFollowedCommunities(data.communities.slice(0, 8));
+          setCommunities(data.communities);
         }
       })
       .catch(() => {});
   }, [sessionStatus]);
-
-  useEffect(() => {
-    loadFollowedCommunities();
-  }, [loadFollowedCommunities]);
-
-  useEffect(() => {
-    const handleFollowChange = (e) => {
-      if (e.detail?.entityType === "community") {
-        loadFollowedCommunities();
-      }
-    };
-    window.addEventListener("spinpapa:followChanged", handleFollowChange);
-    return () => window.removeEventListener("spinpapa:followChanged", handleFollowChange);
-  }, [loadFollowedCommunities]);
 
   const username = session?.user?.username || session?.user?.name;
   const savedUrl = username ? `/u/${encodeURIComponent(username.toLowerCase())}/saved` : "/login";
@@ -81,14 +63,7 @@ export default function LeftSidebar({ isOpen, onClose }) {
         label: "DISCOVER",
         items: [
           { href: "/", label: "Home", icon: Home },
-          { href: "/lists", label: "Lists", icon: BookMarked },
           { href: savedUrl, label: "Saved", icon: Bookmark },
-        ],
-      },
-      {
-        label: "TOOLS",
-        items: [
-          { href: "/wheels", label: "Wheels", icon: Disc3 },
         ],
       },
     ],
@@ -168,9 +143,9 @@ export default function LeftSidebar({ isOpen, onClose }) {
               <Users size={20} className="shrink-0" />
             </Link>
 
-            {followedCommunities.length > 0 ? (
+            {communities.length > 0 ? (
               <ul className="hidden xl:block space-y-0.5">
-                {followedCommunities.map((community) => {
+                {communities.map((community) => {
                   const href = `/c/${community.slug}`;
                   const active = isItemActive(href);
                   return (
@@ -349,9 +324,9 @@ export default function LeftSidebar({ isOpen, onClose }) {
                 Explore
               </Link>
             </div>
-            {followedCommunities.length > 0 ? (
+            {communities.length > 0 ? (
               <ul className="space-y-0.5">
-                {followedCommunities.map((community) => {
+                {communities.map((community) => {
                   const href = `/c/${community.slug}`;
                   const active = isItemActive(href);
                   return (

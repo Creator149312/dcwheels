@@ -48,6 +48,8 @@ export default function WheelInfoActions({ wheelId, wheelTitle, wheelEntityType 
     spin_count: initialMeta?.analytics?.spin_count || 0,
   });
   const [commentCount, setCommentCount] = useState(initialMeta?.commentCount || 0);
+  const [likeCount, setLikeCount] = useState(initialMeta?.reactions?.like || 0);
+  const [shareCount, setShareCount] = useState(initialMeta?.shareCount || 0);
   const [showEmbed, setShowEmbed] = useState(false);
   const [showSpinStats, setShowSpinStats] = useState(false);
 
@@ -56,7 +58,11 @@ export default function WheelInfoActions({ wheelId, wheelTitle, wheelEntityType 
   useEffect(() => {
     let ignore = false;
 
-    async function setMissingMeta() {
+    let requestInFlight = false;
+
+    async function refreshMeta() {
+      if (requestInFlight || document.visibilityState === "hidden") return;
+      requestInFlight = true;
       try {
         const res = await fetch(`/api/wheel/${wheelId}/meta`);
         if (!res.ok) return;
@@ -67,16 +73,30 @@ export default function WheelInfoActions({ wheelId, wheelTitle, wheelEntityType 
             spin_count: json.meta.analytics?.spin_count || 0,
           });
           setCommentCount(json.meta.commentCount || 0);
+          setLikeCount(json.meta.reactions?.like || 0);
+          setShareCount(json.meta.shareCount || 0);
+          window.dispatchEvent(new CustomEvent("wheel:comment-count-updated", {
+            detail: {
+              entityId: String(wheelId),
+              count: json.meta.commentCount || 0,
+            },
+          }));
         }
       } catch (e) {
         // Silent failure by design
+      } finally {
+        requestInFlight = false;
       }
     }
 
-    // Only fetch if SSR didn't seed us (e.g. cold render without initialMeta).
-    if (!initialMeta) {
-      setMissingMeta();
-    }
+    refreshMeta();
+    const interval = window.setInterval(refreshMeta, 300_000);
+    const onFocus = () => refreshMeta();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") refreshMeta();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     // Optimistic spin & view counters — no fetch, just increment locally.
     const onSpinCounted = (event) => {
@@ -94,20 +114,29 @@ export default function WheelInfoActions({ wheelId, wheelTitle, wheelEntityType 
         view_count: (prev.view_count || 0) + 1,
       }));
     };
+    const onCommentCountUpdated = (event) => {
+      if (String(event.detail?.entityId) !== String(wheelId)) return;
+      setCommentCount(event.detail.count || 0);
+    };
 
     if (typeof window !== "undefined") {
       window.addEventListener("wheel:spin-counted", onSpinCounted);
       window.addEventListener("wheel:view-counted", onViewCounted);
+      window.addEventListener("wheel:comment-count-updated", onCommentCountUpdated);
     }
 
     return () => {
       ignore = true;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (typeof window !== "undefined") {
         window.removeEventListener("wheel:spin-counted", onSpinCounted);
         window.removeEventListener("wheel:view-counted", onViewCounted);
+        window.removeEventListener("wheel:comment-count-updated", onCommentCountUpdated);
       }
     };
-  }, [wheelId, initialMeta]);
+  }, [wheelId]);
 
   return (
     <div className="w-full px-2 sm:px-3 text-left text-foreground mb-1">
@@ -148,7 +177,7 @@ export default function WheelInfoActions({ wheelId, wheelTitle, wheelEntityType 
             entityId={wheelId}
             session={session}
             knownCounts={{
-              like: initialMeta?.reactions?.like || 0,
+              like: likeCount,
             }}
             initialStats={
               initialMeta
@@ -160,6 +189,7 @@ export default function WheelInfoActions({ wheelId, wheelTitle, wheelEntityType 
             }
             show={{ like: true, share: true, save: false, follow: false, comment: true }}
             commentCount={commentCount}
+            shareCount={shareCount}
             onCommentClick={() => {
               if (window.innerWidth < 768) {
                 // Phase 3: Mobile Detail -> Simple custom event to open the drawer

@@ -38,6 +38,10 @@ export default function UniversalCommentsSection({
   const [hasIntersected, setHasIntersected] = useState(false);
   const sectionRef = useRef(null);
 
+  useEffect(() => {
+    if (initialCount !== undefined) setLocalCount(initialCount);
+  }, [initialCount]);
+
   // Lazy-hydrate comments list:
   // - Desktop: When user scrolls near the comments section (IntersectionObserver)
   // - Mobile: Strictly on explicit interaction (when the drawer is opened)
@@ -114,7 +118,36 @@ export default function UniversalCommentsSection({
     const nextValue = typeof updater === "function" ? updater(localCount) : updater;
     setLocalCount(nextValue);
     onCountChange?.(updater);
+    if (entityType === "wheel" || entityType === "uwheel") {
+      window.dispatchEvent(new CustomEvent("wheel:comment-count-updated", {
+        detail: { entityId: String(entityId), count: nextValue },
+      }));
+    } else if (entityType === "list") {
+      window.dispatchEvent(new CustomEvent("list:comment-count-updated", {
+        detail: { entityId: String(entityId), count: nextValue },
+      }));
+    }
   };
+
+  useEffect(() => {
+    if (entityType !== "wheel" && entityType !== "uwheel") return;
+    const handleWheelCommentCount = (event) => {
+      if (String(event.detail?.entityId) !== String(entityId)) return;
+      setLocalCount(event.detail.count || 0);
+    };
+    window.addEventListener("wheel:comment-count-updated", handleWheelCommentCount);
+    return () => window.removeEventListener("wheel:comment-count-updated", handleWheelCommentCount);
+  }, [entityId, entityType]);
+
+  useEffect(() => {
+    if (entityType !== "list") return;
+    const handleListCommentCount = (event) => {
+      if (String(event.detail?.entityId) !== String(entityId)) return;
+      setLocalCount(event.detail.count || 0);
+    };
+    window.addEventListener("list:comment-count-updated", handleListCommentCount);
+    return () => window.removeEventListener("list:comment-count-updated", handleListCommentCount);
+  }, [entityId, entityType]);
 
   // Lock body scroll when mobile drawer is open
   useEffect(() => {

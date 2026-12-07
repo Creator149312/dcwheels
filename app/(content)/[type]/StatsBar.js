@@ -23,6 +23,7 @@ export default function StatsBar({
   onSaveClick,
   onCommentClick,
   commentCount,
+  shareCount = 0,
   shareUrl,
   variant = "buttoned",
   middleSlot = null,
@@ -53,6 +54,17 @@ export default function StatsBar({
   const knownCountsRef = useRef(knownCounts);
   showRef.current = show;
   knownCountsRef.current = knownCounts;
+
+  useEffect(() => {
+    if (knownCounts?.like == null) return;
+    setStats((prev) => ({
+      ...prev,
+      reactions: {
+        ...prev.reactions,
+        like: knownCounts.like,
+      },
+    }));
+  }, [knownCounts?.like]);
 
   useEffect(() => {
     if (!entityId) return;
@@ -205,6 +217,7 @@ export default function StatsBar({
           url={shareUrl}
           activityType={["post", "wheel", "list"].includes(entityType) ? entityType : null}
           activityId={entityId}
+          initialShareCount={shareCount}
         />
       )}
 

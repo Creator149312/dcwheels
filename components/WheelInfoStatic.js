@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { GitFork } from "lucide-react";
+import { getWheelUrl } from "@utils/UrlHandler";
 
 /**
  * WheelInfoStatic — Server Component shell for wheel info.
@@ -12,6 +13,9 @@ import { GitFork } from "lucide-react";
 export default function WheelInfoStatic({ wordsList }) {
   const forkedWheelId = wordsList?.forkedFrom?.wheelId;
   const forkedAuthor = wordsList?.forkedFrom?.authorHandle;
+  const forkedWheelUrl = forkedWheelId
+    ? getWheelUrl({ _id: forkedWheelId, slug: wordsList.forkedFrom.slug })
+    : null;
 
   return (
     <div className="mt-1 mb-1 sm:mt-3 w-full px-3 text-left">
@@ -19,12 +23,12 @@ export default function WheelInfoStatic({ wordsList }) {
         {wordsList.title}
       </h1>
 
-      {forkedWheelId && (
+      {forkedWheelUrl && (
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-0.5">
           <GitFork className="w-3.5 h-3.5 text-primary/70 shrink-0" />
           <span>Remixed from</span>
           <Link
-            href={`/wheels/${forkedWheelId}`}
+            href={forkedWheelUrl}
             className="font-medium text-primary hover:underline truncate max-w-[240px]"
           >
             {forkedAuthor ? `@${forkedAuthor}'s wheel` : "original wheel"}

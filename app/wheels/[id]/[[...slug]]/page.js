@@ -66,6 +66,25 @@ const getCachedPageDataByIdentifier = cache(async (identifier) => {
 
   if (!wheel) return null;
 
+  let forkedFrom = null;
+  if (wheel.forkedFrom?.wheelId) {
+    const sourceWheel = await Wheel.findOne({
+      _id: wheel.forkedFrom.wheelId,
+      isDeleted: { $ne: true },
+      isPublic: { $ne: false },
+    })
+      .select("_id slug")
+      .lean();
+
+    if (sourceWheel) {
+      forkedFrom = {
+        ...wheel.forkedFrom,
+        wheelId: sourceWheel._id.toString(),
+        slug: sourceWheel.slug || null,
+      };
+    }
+  }
+
   // STRUCTURE: Standardize the object for the UI
   const pageData = {
     title: wheel.title,
@@ -74,6 +93,7 @@ const getCachedPageDataByIdentifier = cache(async (identifier) => {
     wheel: {
       ...wheel,
       _id: wheel._id.toString(),
+      forkedFrom,
     },
     isUserWheel: !wheel.indexed,
   };

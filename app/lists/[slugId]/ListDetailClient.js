@@ -40,6 +40,9 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
   const isSystemList = (initialList?.isSystem ?? false) || !!initialList?.systemKey;
   const [listMenuOpen, setListMenuOpen] = useState(false);
   const [commentCount, setCommentCount] = useState(initialList?.commentCount || 0);
+  const [likeCount, setLikeCount] = useState(initialList?.likeCount || 0);
+  const [shareCount, setShareCount] = useState(initialList?.shareCount || 0);
+  const [forkCount, setForkCount] = useState(initialList?.forkCount || 0);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
 
   // In-place Tier Remix sandbox state (lets any visitor tweak & post their own ranking in 10s)
@@ -83,6 +86,70 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
       setOrigin(window.location.origin);
     }
   }, []);
+
+  useEffect(() => {
+    if (!listId || initialList?.isSystem || initialList?.systemKey) return;
+
+    let ignore = false;
+    let requestInFlight = false;
+
+    async function refreshMeta() {
+      if (requestInFlight || document.visibilityState === "hidden") return;
+      requestInFlight = true;
+      try {
+        const response = await fetch(`/api/activity/list/${encodeURIComponent(listId)}/meta`, {
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          throw new Error(`List metadata request failed (${response.status})`);
+        }
+        const { meta } = await response.json();
+        if (ignore || !meta) return;
+
+        setLikeCount(meta.likeCount || 0);
+        setCommentCount(meta.commentCount || 0);
+        setShareCount(meta.shareCount || 0);
+        setForkCount(meta.forkCount || 0);
+        setList((current) => ({
+          ...current,
+          likeCount: meta.likeCount || 0,
+          commentCount: meta.commentCount || 0,
+          shareCount: meta.shareCount || 0,
+          forkCount: meta.forkCount || 0,
+        }));
+        window.dispatchEvent(new CustomEvent("list:comment-count-updated", {
+          detail: { entityId: String(listId), count: meta.commentCount || 0 },
+        }));
+      } catch (error) {
+        if (!ignore) console.error("Failed to refresh list metadata:", error);
+      } finally {
+        requestInFlight = false;
+      }
+    }
+
+    const handleCommentCountUpdated = (event) => {
+      if (String(event.detail?.entityId) !== String(listId)) return;
+      setCommentCount(event.detail.count || 0);
+    };
+    window.addEventListener("list:comment-count-updated", handleCommentCountUpdated);
+    refreshMeta();
+
+    const interval = window.setInterval(refreshMeta, 300_000);
+    const onFocus = () => refreshMeta();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") refreshMeta();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      ignore = true;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("list:comment-count-updated", handleCommentCountUpdated);
+    };
+  }, [initialList?.isSystem, initialList?.systemKey, listId]);
 
   // isOwner starts false (safe default for guests/cached pages).
   // Resolves client-side after session is known — keeps page ISR-cacheable.
@@ -505,6 +572,8 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
                 entityId={listId}
                 session={session}
                 variant="flat"
+                knownCounts={{ like: likeCount }}
+                shareCount={shareCount}
                 middleSlot={
                   <button
                     type="button"
@@ -515,8 +584,8 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
                     className="relative inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-full px-2.5 text-sm font-medium leading-none text-muted-foreground transition hover:bg-muted/60 hover:text-foreground active:scale-95 touch-manipulation disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Repeat2 size={21} strokeWidth={1.8} />
-                    {list.forkCount > 0 && (
-                      <span className="hidden text-[13px] font-semibold tabular-nums sm:inline">{list.forkCount}</span>
+                    {forkCount > 0 && (
+                      <span className="hidden text-[13px] font-semibold tabular-nums sm:inline">{forkCount}</span>
                     )}
                   </button>
                 }

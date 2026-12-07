@@ -12,6 +12,63 @@ export async function GET(req) {
     await connectMongoDB();
     const { searchParams } = new URL(req.url);
     const followedOnly = searchParams.get("followed") === "1";
+    const sidebar = searchParams.get("sidebar") === "1";
+    const requestedLimit = Number.parseInt(searchParams.get("limit"), 10);
+    const limit = Number.isInteger(requestedLimit) && requestedLimit > 0
+      ? Math.min(requestedLimit, 100)
+      : null;
+
+    if (sidebar) {
+      const userId = await sessionUserId();
+      const followedIds = userId
+        ? (await Follow.find({ userId, entityType: "community" })
+            .select("entityId")
+            .limit(50)
+            .lean())
+            .map((follow) => follow.entityId)
+            .filter((id) => id && mongoose.Types.ObjectId.isValid(String(id)))
+        : [];
+      const followedCommunities = followedIds.length
+        ? await Community.find({ _id: { $in: followedIds }, status: "active" })
+            .select("name slug categories")
+            .lean()
+        : [];
+      const followedById = new Map(
+        followedCommunities.map((community) => [String(community._id), community])
+      );
+      const orderedFollowed = followedIds
+        .map((id) => followedById.get(String(id)))
+        .filter(Boolean)
+        .slice(0, 10);
+      const remaining = 10 - orderedFollowed.length;
+      const otherCommunities = remaining > 0
+        ? await Community.find({
+            status: "active",
+            ...(orderedFollowed.length
+              ? { _id: { $nin: orderedFollowed.map((community) => community._id) } }
+              : {}),
+          })
+            .select("name slug categories")
+            .limit(remaining)
+            .lean()
+        : [];
+      const communities = [...orderedFollowed, ...otherCommunities];
+      const cacheControl = userId
+        ? "private, no-store"
+        : "public, s-maxage=60, stale-while-revalidate=300";
+
+      return NextResponse.json(
+        {
+          communities: communities.map((community) => ({
+            id: String(community._id),
+            name: community.name,
+            slug: community.slug,
+            categories: community.categories || [],
+          })),
+        },
+        { headers: { "Cache-Control": cacheControl } }
+      );
+    }
 
     if (followedOnly) {
       const userId = await sessionUserId();
@@ -56,10 +113,11 @@ export async function GET(req) {
       );
     }
 
-    const communities = await Community.find({ status: "active" })
+    let communitiesQuery = Community.find({ status: "active" })
       .select("name slug aliases categories")
-      .sort({ name: 1, _id: 1 })
       .lean();
+    if (limit) communitiesQuery = communitiesQuery.limit(limit);
+    const communities = await communitiesQuery;
 
     return NextResponse.json(
       {
