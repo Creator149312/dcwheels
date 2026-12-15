@@ -46,6 +46,13 @@ export default async function EmbedPage({ params }) {
       wheelPresetSettings={wheelData?.wheelData ?? null}
       wheelTitle={wheelData.title}
       wheelId={params.wheelId}
+      wheelSlug={wheelData.slug || ""}
+      wheelPreview={wheelData.wheelPreview || ""}
+      wheelTopicPage={wheelData.topicPage || null}
+      wheelCommunityId={wheelData.communityId || null}
+      wheelCommunityName={wheelData.communityName || ""}
+      wheelCommunitySlug={wheelData.communitySlug || ""}
+      wheelIsPublic={wheelData.isPublic !== false}
     />
   );
 }

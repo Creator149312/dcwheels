@@ -55,7 +55,7 @@ function InlineRateButton({ type, topicPageId, name }) {
       <button
         type="button"
         onClick={handleClick}
-        className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold border transition-colors active:scale-95 whitespace-nowrap ${
+        className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full text-[13px] font-semibold border transition-colors active:scale-95 whitespace-nowrap ${
           userRating
             ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
             : "border-border bg-muted/40 text-foreground hover:bg-muted"
@@ -90,26 +90,26 @@ function InlineRateButton({ type, topicPageId, name }) {
 const TYPE_META = {
   anime: {
     label: "Anime Spotlight",
-    badgeClass: "text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 border-indigo-500/20",
-    accentBorder: "hover:border-indigo-500/40",
+    badgeClass: "text-muted-foreground bg-muted/50 border-border",
+    accentBorder: "hover:border-border",
     Icon: Tv,
   },
   movie: {
     label: "Movie Spotlight",
-    badgeClass: "text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/20",
-    accentBorder: "hover:border-amber-500/40",
+    badgeClass: "text-muted-foreground bg-muted/50 border-border",
+    accentBorder: "hover:border-border",
     Icon: Film,
   },
   game: {
     label: "Game Spotlight",
-    badgeClass: "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20",
-    accentBorder: "hover:border-emerald-500/40",
+    badgeClass: "text-muted-foreground bg-muted/50 border-border",
+    accentBorder: "hover:border-border",
     Icon: Gamepad2,
   },
   character: {
     label: "Character Spotlight",
-    badgeClass: "text-fuchsia-600 dark:text-fuchsia-400 bg-fuchsia-500/10 border-fuchsia-500/20",
-    accentBorder: "hover:border-fuchsia-500/40",
+    badgeClass: "text-muted-foreground bg-muted/50 border-border",
+    accentBorder: "hover:border-border",
     Icon: User,
   },
 };
@@ -169,7 +169,7 @@ export default function TopicFeedCard({ topic }) {
       {/* Top Eyebrow / Category Bar matching PostCard header cadence */}
       <div className="flex items-center justify-between gap-2 mb-3 px-4 sm:px-0">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex-shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
+          <div className="flex-shrink-0 h-8 w-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
             <Icon size={14} />
           </div>
           <div className="leading-tight min-w-0">
@@ -199,7 +199,7 @@ export default function TopicFeedCard({ topic }) {
 
         <Link
           href={href}
-          className="inline-flex items-center gap-1 text-xs font-bold text-muted-foreground hover:text-foreground px-2.5 py-1 rounded-md border border-border/70 bg-muted/30 transition-colors shrink-0"
+          className="inline-flex items-center gap-1 text-[13px] font-bold text-muted-foreground hover:text-foreground px-2.5 py-1 rounded-md border border-border/70 bg-muted/30 transition-colors shrink-0"
         >
           <span>View Hub</span>
           <ArrowUpRight size={13} />
@@ -244,7 +244,7 @@ export default function TopicFeedCard({ topic }) {
 
           {/* Metadata row */}
           {(subInfoParts.length > 0 || worthItPct !== null || wheelsCount > 0) && (
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
               {subInfoParts.map((part, idx) => (
                 <React.Fragment key={part}>
                   {idx > 0 && <span className="opacity-40">•</span>}
@@ -277,7 +277,7 @@ export default function TopicFeedCard({ topic }) {
             <div className="mt-2">
               <p
                 onClick={isExpandable ? () => setExpanded((v) => !v) : undefined}
-                className={`text-[13px] sm:text-sm text-foreground/85 leading-relaxed ${
+                className={`text-[15px] text-foreground/85 leading-[1.4] ${
                   expanded ? "" : "line-clamp-2 sm:line-clamp-3"
                 } ${isExpandable ? "cursor-pointer" : ""}`}
               >
@@ -303,7 +303,7 @@ export default function TopicFeedCard({ topic }) {
                 <button
                   type="button"
                   onClick={() => setExpanded((v) => !v)}
-                  className="mt-1 inline-flex items-center gap-0.5 text-xs font-bold text-primary hover:underline"
+                  className="mt-1 inline-flex items-center gap-0.5 text-[13px] font-bold text-primary hover:underline"
                 >
                   <span>{expanded ? "Show less" : "Read more"}</span>
                   {expanded ? (

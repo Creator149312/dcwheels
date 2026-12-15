@@ -11,6 +11,7 @@ import {
 import { usePathname } from "next/navigation";
 import { useWheelSounds } from "./useWheelSounds";
 import toast from "react-hot-toast";
+import { selectWeightedWheelSegment } from "@lib/wheelSpin";
 
 const IMAGES_LS_KEY = "SpinpapaWheelImages";
 
@@ -193,22 +194,6 @@ export function useWheelState({ newSegments, wheelPresetSettings, wheelTypeProp 
 
   // Function to pick a random element from the FULL segData pool based on weights with cryptographic uniform randomness
   const pickRandomWinner = () => {
-    if (!Array.isArray(segData) || segData.length === 0) return { winnerSeg: null, prizeIdx: 0 };
-    
-    // Eligible segments are those with visible !== false
-    const eligible = [];
-    for (let i = 0; i < segData.length; i++) {
-      if (segData[i]?.visible !== false) {
-        eligible.push({ seg: segData[i], originalIndex: i });
-      }
-    }
-    if (eligible.length === 0) return { winnerSeg: null, prizeIdx: 0 };
-
-    const totalWeight = eligible.reduce((sum, item) => {
-      const w = Number(item.seg?.weight);
-      return sum + (Number.isFinite(w) && w > 0 ? w : 1);
-    }, 0);
-
     // Cryptographic uniform random float in [0, 1)
     let randFloat = Math.random();
     if (typeof window !== "undefined" && window.crypto && window.crypto.getRandomValues) {
@@ -217,38 +202,24 @@ export function useWheelState({ newSegments, wheelPresetSettings, wheelTypeProp 
       randFloat = uint32[0] / (0xffffffff + 1);
     }
 
-    let selected = eligible[0];
-    if (totalWeight > 0) {
-      const randomValue = randFloat * totalWeight;
-      let cumulativeWeight = 0;
-      for (let i = 0; i < eligible.length; i++) {
-        const w = Number(eligible[i].seg?.weight);
-        const safeW = Number.isFinite(w) && w > 0 ? w : 1;
-        cumulativeWeight += safeW;
-        if (randomValue < cumulativeWeight) {
-          selected = eligible[i];
-          break;
-        }
-      }
-    } else {
-      selected = eligible[Math.floor(randFloat * eligible.length)];
-    }
+    const selection = selectWeightedWheelSegment(segData, randFloat);
+    if (!selection) return { winnerSeg: null, prizeIdx: 0 };
 
+    const { winnerSeg, eligible, eligibleIndex, originalIndex } = selection;
     const maxOpts = wheelData?.maxNumberOfOptions || 1000;
-    const selectedVisibleIndex = eligible.findIndex(item => item === selected);
 
     // If the selected winner is already within the visible wheel slices
-    if (selectedVisibleIndex >= 0 && selectedVisibleIndex < maxOpts) {
-      return { winnerSeg: selected.seg, prizeIdx: selectedVisibleIndex };
+    if (eligibleIndex < maxOpts) {
+      return { winnerSeg, prizeIdx: eligibleIndex };
     }
 
     // Winner is beyond the maxOpts window: swap it into a random position in the active display window
     const targetSliceIdx = Math.floor(randFloat * Math.min(eligible.length, maxOpts));
     const targetEligibleItem = eligible[targetSliceIdx];
 
-    if (targetEligibleItem && selected.originalIndex !== targetEligibleItem.originalIndex) {
+    if (targetEligibleItem && originalIndex !== targetEligibleItem.originalIndex) {
       const nextSegData = [...segData];
-      const origA = selected.originalIndex;
+      const origA = originalIndex;
       const origB = targetEligibleItem.originalIndex;
       const temp = nextSegData[origA];
       nextSegData[origA] = nextSegData[origB];

@@ -867,7 +867,7 @@ function CreatePostForm() {
             
             <div className="flex-1 min-w-0 flex flex-col">
               {/* Single-line Username + Inline Topic Picker */}
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-2.5">
+              <div className="flex items-center gap-1.5 mb-2.5 min-w-0">
                 <div className="flex items-center gap-2 shrink-0">
                   <div className="sm:hidden">
                     <Image 
@@ -878,10 +878,10 @@ function CreatePostForm() {
                       className="rounded-full bg-muted object-cover border border-border"
                     />
                   </div>
-                  <span className="font-bold text-sm text-foreground">{session?.user?.name || "User"}</span>
+                  <span className="font-bold text-sm text-foreground truncate max-w-[140px] sm:max-w-[180px]">{session?.user?.name || "User"}</span>
                 </div>
 
-                <div className="min-w-0 flex-1 basis-auto">
+                <div className="min-w-0 flex-1">
                   <AboutTopicPicker
                     compact
                     threadsInline
@@ -919,12 +919,6 @@ function CreatePostForm() {
                 className="w-full text-base sm:text-lg placeholder:text-muted-foreground/60 bg-transparent border-none focus:outline-none focus:ring-0 resize-none overflow-hidden text-foreground leading-relaxed transition-all"
                 style={{ minHeight: "120px" }}
               />
-              {!hasPoll && postImages.length === 0 && text.trim().length < 15 && (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Add a little more detail, an image, or a poll to qualify for discovery feeds.
-                </p>
-              )}
-
               <div className="space-y-4 mt-2 empty:hidden">
                 {postImages.length > 0 && (
                   <div className="mt-3">

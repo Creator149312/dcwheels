@@ -1,18 +1,17 @@
 "use client";
-import { useEffect, useState, useContext, useRef } from "react";
+import { useEffect, useState, useContext } from "react";
 import { createPortal } from "react-dom";
 import { useSession } from "next-auth/react";
 import { SegmentsContext } from "@app/SegmentsContext";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
 import { usePostComposer } from "@app/PostComposerProvider";
-import { Button } from "./ui/button";
 import { segmentsToHTMLTxt } from "@utils/HelperFunctions";
 import MCQQuestion from "@components/MCQQuestion";
 import ShareableResultCard from "./ShareableResultCard";
 import AddToListButton from "./AddToListButton";
 import { getWheelUrl } from "@utils/UrlHandler";
-import { generateTrophyCard } from "@utils/trophyCardGenerator";
-import { Trash2, Share2, PenSquare, ExternalLink, X } from "lucide-react";
+import { IMAGE_ONLY_RESULT_LABEL } from "@lib/wheelResult";
+import { Share2, PenSquare, ExternalLink, X } from "lucide-react";
 
 // Map entity type → action-specific CTA label so the button reads naturally
 // for the content category the wheel is about.
@@ -26,6 +25,7 @@ function getEntityUrl(entityType, slug, wheelId) {
 const WinnerPopup = ({
   winner,
   prizeNumber,
+  wheelTitle: wheelTitleProp = "",
   setWinner,
   segData,
   setSegData,
@@ -35,30 +35,56 @@ const WinnerPopup = ({
   wheelId,
   wheelSlug: wheelSlugProp,
   wheelPreview,
+  wheelTopicPage = null,
+  wheelCommunityId = null,
+  wheelCommunityName = "",
+  wheelCommunitySlug = "",
+  wheelIsPublic = true,
   containerEl = null,
 }) => {
   let [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const { html, wheelData, wheelTitle } = useContext(SegmentsContext);
+  const { html, wheelData, wheelTitle: contextWheelTitle } = useContext(SegmentsContext);
   const { status } = useSession();
   const openLoginPrompt = useLoginPrompt();
   const openPostComposer = usePostComposer();
   const [showShareCard, setShowShareCard] = useState(false);
   const [isPosting, setIsPosting] = useState(false);
-  const generatedCardDataUrlRef = useRef("");
+  const [winnerImageFailed, setWinnerImageFailed] = useState(false);
   const effectiveWheelId = wheelId || wheelData?._id || "";
   const effectiveWheelSlug = wheelSlugProp || wheelData?.slug || "";
+  const resolvedWheelTitle =
+    wheelTitleProp || contextWheelTitle || wheelData?.title || "My wheel";
+  const totalVisibleSegments =
+    segData?.filter((segment) => segment?.visible !== false)?.length || 0;
+  const topicPageTitle =
+    typeof wheelTopicPage?.title === "string"
+      ? wheelTopicPage.title
+      : wheelTopicPage?.title?.english ||
+        wheelTopicPage?.title?.romaji ||
+        wheelTopicPage?.title?.original ||
+        wheelTopicPage?.title?.localized ||
+        wheelTopicPage?.title?.default ||
+        wheelTopicPage?.slug ||
+        "";
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
+  useEffect(() => {
+    setWinnerImageFailed(false);
+  }, [winner?.image]);
+
   // Get the winning segment's color for visual sync
-  const winnerColor =
+  const segmentColor =
     winner?.color ||
     segData[prizeNumber]?.color ||
     wheelData?.segColors?.[prizeNumber % (wheelData?.segColors?.length || 1)] ||
-    "#6366f1";
+    "#A1A1AA";
+  const winnerColor = /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(segmentColor)
+    ? segmentColor
+    : "#A1A1AA";
 
   const closePopup = () => {
     setOpen(false);
@@ -80,41 +106,20 @@ const WinnerPopup = ({
       setOpen(hasWinner);
       setShowCelebration(hasWinner);
       setShowShareCard(false);
-      // Reset any previously cached trophy card whenever a new spin lands a winner
-      generatedCardDataUrlRef.current = "";
     }, 200);
 
     return () => clearTimeout(timeoutId);
-  }, [winner, mustSpin]);
+  }, [winner, mustSpin, setShowCelebration]);
 
-  // Share the spin result as a community Post. Reuses the existing Post
-  // creation flow — attaches wheel + winner as contentRef.
+  // Post a structured result embed; generated artwork is reserved for external sharing.
   const shareAsPost = async () => {
     if (status !== "authenticated") {
       openLoginPrompt?.();
       return;
     }
 
-    setIsPosting(true);
-
     try {
-      // If the trophy card hasn't been generated yet (e.g. user didn't open Share toggle first),
-      // generate it on demand so community posts always feature the high-res 3:4 Trophy Card!
-      if (!generatedCardDataUrlRef.current && winner && winner?.type !== "quiz") {
-        try {
-          const card = await generateTrophyCard({
-            winner,
-            wheelTitle,
-            winnerColor,
-            totalSegments: segData?.filter((s) => s?.visible !== false)?.length || segData?.length || 0,
-          });
-          if (card?.dataUrl) {
-            generatedCardDataUrlRef.current = card.dataUrl;
-          }
-        } catch (e) {
-          console.warn("On-demand trophy card generation fallback:", e);
-        }
-      }
+      setIsPosting(true);
 
       const winnerText = winner?.text || String(winner);
       const winnerImage = winner?.image || "";
@@ -126,9 +131,9 @@ const WinnerPopup = ({
           ? String(winner.payload.entityId)
           : "";
       const entitySlug = winner?.slug || winner?.payload?.slug || "";
-      const resolvedWheelTitle = wheelTitle || wheelData?.title || "";
 
-      const primaryContentRef = effectiveWheelId
+      const canLinkWheel = Boolean(effectiveWheelId) && wheelIsPublic !== false;
+      const primaryContentRef = canLinkWheel
         ? {
             type: "wheel",
             externalId: String(effectiveWheelId),
@@ -146,15 +151,37 @@ const WinnerPopup = ({
           }
         : null;
 
-      const caption = resolvedWheelTitle
-        ? `The wheel picked "${winnerText}" from ${resolvedWheelTitle}! What do you think?`
-        : `The wheel picked "${winnerText}"!`;
+      const topicPageId =
+        wheelTopicPage?._id || wheelTopicPage?.id || wheelTopicPage?.topicPageId;
+      const initialEntities = topicPageId
+        ? [{
+            type: wheelTopicPage.type || "",
+            topicPageId: String(topicPageId),
+            externalId: String(wheelTopicPage.relatedId || topicPageId),
+            slug: wheelTopicPage.slug || "",
+            title: topicPageTitle || wheelTopicPage.slug || "Topic",
+            image: wheelTopicPage.cover || null,
+          }]
+        : [];
+      const wheelResult = {
+        resultLabel: formatWinnerText(winner) || IMAGE_ONLY_RESULT_LABEL,
+        resultImageUrl: winnerImage || null,
+        sliceColor: winnerColor,
+        sliceCount: totalVisibleSegments || null,
+        ...(!canLinkWheel && resolvedWheelTitle
+          ? { wheelTitle: resolvedWheelTitle }
+          : {}),
+      };
 
       closePopup();
       openPostComposer({
-        initialText: caption,
-        initialImageDataUrl: generatedCardDataUrlRef.current || "",
+        initialText: "",
         contentRef: primaryContentRef,
+        wheelResult,
+        initialEntities,
+        communityId: initialEntities.length ? undefined : wheelCommunityId || undefined,
+        communityName: initialEntities.length ? "" : wheelCommunityName,
+        communitySlug: initialEntities.length ? "" : wheelCommunitySlug,
       });
     } finally {
       setIsPosting(false);
@@ -179,32 +206,6 @@ const WinnerPopup = ({
     if (setWinner) setWinner(null);
   };
 
-  const removeWinnerAndSpinNext = (removeAll = false) => {
-    let removedOne = false;
-    const updatedSegData = segData.filter((element) => {
-      if (removeAll) return element.text !== winner?.text;
-      if (!removedOne && (element.id === winner?.id || element.text === winner?.text)) {
-        removedOne = true;
-        return false;
-      }
-      return true;
-    });
-
-    setSegData(updatedSegData);
-    html.current = segmentsToHTMLTxt(updatedSegData);
-    setOpen(false);
-    setShowCelebration(false);
-    if (setWinner) setWinner(null);
-
-    // If there are still segments available to spin, trigger the next spin
-    const remainingCount = updatedSegData.filter((s) => s?.visible !== false).length;
-    if (remainingCount > 0 && typeof onSpinAgain === "function") {
-      setTimeout(() => {
-        onSpinAgain();
-      }, 150);
-    }
-  };
-
   const MAX_POPUP_TEXT_LEN = 100;
   const MAX_MESSAGE_LEN = 60;
 
@@ -217,7 +218,7 @@ const WinnerPopup = ({
   }
 
   function formatMessage(message) {
-    if (!message) return "The wheel has spoken";
+    if (!message) return "Landed on";
     const text = String(message).trim();
     if (text.length <= MAX_MESSAGE_LEN) return text;
     return text.slice(0, MAX_MESSAGE_LEN - 1).trimEnd() + "…";
@@ -227,6 +228,36 @@ const WinnerPopup = ({
     ? segData.filter((item) => item.text === winner.text && item?.visible !== false).length
     : 0;
   const hasDuplicates = duplicateCount > 1;
+  const segmentsAfterSpinAgain = (() => {
+    if (!wheelData?.removeWinnerAfterSpin) return segData;
+    let removed = false;
+    return segData.filter((segment) => {
+      if (
+        !removed &&
+        (segment?.id === winner?.id || segment?.text === winner?.text)
+      ) {
+        removed = true;
+        return false;
+      }
+      return true;
+    });
+  })();
+  const canSpinAgain =
+    typeof onSpinAgain === "function" &&
+    segmentsAfterSpinAgain.some((segment) => segment?.visible !== false);
+
+  const handleSpinAgain = () => {
+    if (!canSpinAgain) return;
+    setShowShareCard(false);
+    if (wheelData?.removeWinnerAfterSpin) {
+      removeWinner(false);
+    } else {
+      setOpen(false);
+      setShowCelebration(false);
+      if (setWinner) setWinner(null);
+    }
+    setTimeout(() => onSpinAgain(), 150);
+  };
 
   const isEntityWinner =
     winner?.type === "entity" &&
@@ -257,6 +288,7 @@ const WinnerPopup = ({
   const targetContainer = containerEl || fullscreenEl || (typeof document !== "undefined" ? document.body : null);
 
   const modalContent = (
+    <>
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
       {/* Backdrop — click to close */}
       <div
@@ -267,10 +299,6 @@ const WinnerPopup = ({
       {/* Modal Content */}
       <div
         className="relative z-10 w-full max-w-md my-auto mx-auto rounded-3xl shadow-2xl overflow-hidden border border-border/80 bg-background text-foreground animate-in fade-in zoom-in-95 duration-200"
-        style={{
-          borderTop: `4px solid ${winnerColor}`,
-          background: `linear-gradient(to bottom, ${winnerColor}15, transparent 50%), hsl(var(--background))`,
-        }}
       >
         <div className="p-5 sm:p-6 max-h-[90vh] overflow-y-auto">
           {/* Close button */}
@@ -283,89 +311,77 @@ const WinnerPopup = ({
           </button>
 
           {/* Main Stage Container: Dynamic natural height — expands smoothly only when needed */}
-          <div className="flex flex-col justify-center mb-5 min-w-0">
-            {!showShareCard ? (
-              <div className="text-center w-full min-w-0 py-3 sm:py-4 animate-in fade-in duration-200">
-                <p
-                  className="text-[11px] font-bold uppercase tracking-[0.2em] mb-2 sm:mb-3 opacity-70 truncate px-1"
-                  style={{ color: winnerColor }}
-                  title={wheelData?.customPopupDisplayMessage || "The Winner Is..."}
-                >
-                  {formatMessage(wheelData?.customPopupDisplayMessage || "The Winner Is...")}
-                </p>
+          <div className="mb-5 flex min-w-0 flex-col justify-center">
+            <div className="w-full min-w-0 py-3 text-center animate-in fade-in duration-200 sm:py-4">
+              <p
+                className="mb-2 flex items-center justify-center gap-2 truncate px-1 text-[11px] font-bold uppercase tracking-[0.2em] text-muted-foreground sm:mb-3"
+                title={wheelData?.customPopupDisplayMessage || "Landed on"}
+              >
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: winnerColor }} />
+                {formatMessage(wheelData?.customPopupDisplayMessage || "Landed on")}
+              </p>
 
-                {winner?.type === "quiz" ? (
-                  <MCQQuestion
-                    questionData={{
-                      title: winner.question || winner.text || "",
-                      options: winner.options || winner.payload?.options || [],
-                      answer:
-                        (winner.options || winner.payload?.options || [])[
-                          winner.correctIndex ?? winner.payload?.correctIndex ?? 0
-                        ] || "",
-                    }}
-                  />
-                ) : (
-                  <div className="flex flex-col items-center justify-center gap-3 px-2 min-w-0 py-1">
-                    {winner?.image && (
-                      <div className="relative group w-fit max-w-full">
-                        <img
-                          src={winner.image}
-                          alt=""
-                          className="w-[125px] h-[125px] sm:w-[140px] sm:h-[140px] object-cover rounded-2xl shadow-xl border-4 border-background transition-transform duration-500 group-hover:scale-105"
-                        />
-                      </div>
-                    )}
-                    <h2 className="text-2xl sm:text-3xl font-black text-foreground leading-tight tracking-tight drop-shadow-xs break-words w-full">
-                      {formatWinnerText(winner)}
-                    </h2>
-                  </div>
-                )}
-              </div>
-            ) : winner?.type !== "quiz" ? (
-              <div className="w-full animate-in fade-in zoom-in-95 duration-200">
-                <ShareableResultCard
-                  winner={winner}
-                  wheelTitle={wheelTitle}
-                  winnerColor={winnerColor}
-                  totalSegments={segData?.filter((s) => s?.visible !== false)?.length || segData?.length || 0}
-                  onCardGenerated={({ dataUrl }) => {
-                    generatedCardDataUrlRef.current = dataUrl;
+              {winner?.type === "quiz" ? (
+                <MCQQuestion
+                  questionData={{
+                    title: winner.question || winner.text || "",
+                    options: winner.options || winner.payload?.options || [],
+                    answer:
+                      (winner.options || winner.payload?.options || [])[
+                        winner.correctIndex ?? winner.payload?.correctIndex ?? 0
+                      ] || "",
                   }}
                 />
-              </div>
-            ) : null}
+              ) : (
+                <div className="flex min-w-0 flex-col items-center justify-center gap-3 px-2 py-1">
+                  {winner?.image && !winnerImageFailed && (
+                    <div className="relative w-fit max-w-full">
+                      <img
+                        src={winner.image}
+                        alt={formatWinnerText(winner) || "Wheel result"}
+                        onError={() => setWinnerImageFailed(true)}
+                        className={`rounded-2xl border border-white/10 bg-[#1C1C21] object-cover object-[50%_20%] shadow-xl ${
+                          formatWinnerText(winner)
+                            ? "h-24 w-24 sm:h-24 sm:w-24"
+                            : "h-[140px] w-[140px]"
+                        }`}
+                      />
+                    </div>
+                  )}
+                  {(formatWinnerText(winner) || winnerImageFailed) && (
+                    <h2 className="w-full break-words text-2xl font-black leading-tight tracking-tight text-foreground drop-shadow-xs sm:text-3xl">
+                      {formatWinnerText(winner) || IMAGE_ONLY_RESULT_LABEL}
+                    </h2>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Action Area */}
           {winner?.type !== "quiz" && (
             <div className="space-y-2 pt-1">
-              {/* Row 1: Social Actions [Post to Community Feed] [Share Ticket] */}
+              {/* Primary actions */}
               <div className="grid grid-cols-2 gap-2">
-                <Button
+                <button
                   type="button"
                   onClick={shareAsPost}
                   disabled={isPosting}
-                  className="h-10 px-3 rounded-xl font-semibold text-xs text-white shadow-xs active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
-                  style={{ background: `linear-gradient(135deg, ${winnerColor}, ${winnerColor}dd)` }}
-                  title="Post result to Spinpapa Community Feed"
+                  className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-foreground px-3 text-xs font-semibold text-background shadow-xs transition-all active:scale-95 disabled:cursor-wait disabled:opacity-60"
+                  title="Post result to the feed"
                 >
                   <PenSquare size={14} />
-                  <span className="truncate">{isPosting ? "Preparing..." : "Post to Community"}</span>
-                </Button>
+                  <span className="truncate">{isPosting ? "Posting..." : "Post"}</span>
+                </button>
 
                 <button
                   type="button"
-                  onClick={() => setShowShareCard((prev) => !prev)}
-                  className={`h-10 px-3 rounded-xl border text-xs font-semibold transition-all flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer shadow-xs ${
-                    showShareCard
-                      ? "border-primary/50 bg-primary/15 text-primary font-bold"
-                      : "border-border/80 bg-muted/40 hover:bg-muted text-foreground"
-                  }`}
-                  title="Generate & Share Ticket Pass"
+                  onClick={() => setShowShareCard(true)}
+                  className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-border/80 bg-muted/40 px-3 text-xs font-semibold text-foreground shadow-xs transition-all hover:bg-muted active:scale-95"
+                  title="Share the result"
                 >
                   <Share2 size={14} />
-                  <span className="truncate">{showShareCard ? "Hide Share" : "Share"}</span>
+                  <span className="truncate">Share</span>
                 </button>
               </div>
 
@@ -400,48 +416,61 @@ const WinnerPopup = ({
                 </div>
               )}
 
-              {/* Row 3: Wheel Management [Remove from Wheel] [Remove All] */}
-              {!wheelData.removeWinnerAfterSpin && (
-                <div className="pt-1.5 border-t border-border/60">
-                  {hasDuplicates ? (
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => removeWinner(false)}
-                        className="h-10 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 font-bold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                        title="Remove only this single instance"
-                      >
-                        <Trash2 size={14} />
-                        <span className="truncate">Remove from Wheel</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => removeWinner(true)}
-                        className="h-10 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-                        title={`Remove all ${duplicateCount} copies from wheel`}
-                      >
-                        <Trash2 size={14} />
-                        <span className="truncate">Remove All ({duplicateCount})</span>
-                      </button>
-                    </div>
-                  ) : (
+              <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2">
+                {canSpinAgain ? (
+                  <button
+                    type="button"
+                    onClick={handleSpinAgain}
+                    className="rounded-lg px-2 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                  >
+                    Spin again
+                  </button>
+                ) : <span />}
+                {!wheelData.removeWinnerAfterSpin && (
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => removeWinner(false)}
-                      className="w-full h-10 rounded-xl hover:bg-rose-500/10 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 font-bold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                      title="Remove winner from wheel"
+                      className="rounded-lg px-2 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                      title="Remove one slice from the wheel"
                     >
-                      <Trash2 size={14} />
-                      <span>Remove from Wheel</span>
+                      Remove slice
                     </button>
-                  )}
-                </div>
-              )}
+                    {hasDuplicates && (
+                      <button
+                        type="button"
+                        onClick={() => removeWinner(true)}
+                        className="rounded-lg px-2 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                        title={`Remove all ${duplicateCount} matching slices`}
+                      >
+                        Remove all ({duplicateCount})
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
       </div>
     </div>
+    {showShareCard && winner?.type !== "quiz" && (
+      <ShareableResultCard
+        resultLabel={formatWinnerText(winner) || IMAGE_ONLY_RESULT_LABEL}
+        resultImageUrl={winner?.image || ""}
+        wheelTitle={resolvedWheelTitle}
+        contextLabel={topicPageTitle || wheelCommunityName}
+        sliceColor={winnerColor}
+        sliceCount={totalVisibleSegments}
+        wheelUrl={
+          effectiveWheelId && wheelIsPublic !== false
+            ? getWheelUrl({ _id: effectiveWheelId, slug: effectiveWheelSlug })
+            : ""
+        }
+        onClose={() => setShowShareCard(false)}
+      />
+    )}
+    </>
   );
 
   return targetContainer ? createPortal(modalContent, targetContainer) : null;

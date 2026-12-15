@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { connectMongoDB } from "@/lib/mongodb";
 import Comment from "@models/comment";
+import Reaction from "@models/reaction";
 import User from "@models/user";
 import Page from "@models/page";
 import Post from "@models/post";
@@ -18,6 +19,11 @@ import { syncListIndexedState } from "@/lib/listIndexGate";
 import { validateContentSafety } from "@lib/contentSafety";
 import { refreshEntityHotScore } from "@lib/hotScore";
 import { canAccessActivityComments } from "@lib/commentVisibility";
+import {
+  getTopLevelCommentId,
+  prependReplyMention,
+  validateCommentText,
+} from "@lib/commentText";
 
 const COMMENTABLE_ACTIVITY_MODELS = {
   post: Post,
@@ -59,9 +65,10 @@ export async function POST(req) {
     }
 
     const { entityType, entityId, text, parentCommentId } = await req.json();
-    if (!entityType || !entityId || typeof text !== "string" || !text.trim()) {
+    const textValidation = validateCommentText(text);
+    if (!entityType || !entityId || textValidation.error) {
       return NextResponse.json(
-        { error: "Missing required fields" },
+        { error: textValidation.error || "Missing required fields" },
         { status: 400 }
       );
     }
@@ -70,12 +77,6 @@ export async function POST(req) {
     }
     if (!mongoose.isValidObjectId(entityId)) {
       return NextResponse.json({ error: "Invalid entity ID" }, { status: 400 });
-    }
-
-    // Tier 1 Content Safety Gate (Write-Time Hard Reject)
-    const safetyCheck = validateContentSafety([text]);
-    if (!safetyCheck.isSafe) {
-      return NextResponse.json({ error: safetyCheck.error }, { status: 400 });
     }
 
     const userId = await sessionUserId();
@@ -89,14 +90,54 @@ export async function POST(req) {
     }
 
     let parentComment = null;
+    let replyTarget = null;
+    let commentText = textValidation.text;
     if (parentCommentId) {
       if (!mongoose.isValidObjectId(parentCommentId)) {
         return NextResponse.json({ error: "Invalid parent comment ID" }, { status: 400 });
       }
 
+      replyTarget = await Comment.findOne({
+        _id: parentCommentId,
+        entityType,
+        entityId,
+        isDeleted: { $ne: true },
+      })
+        .select("_id parentCommentId userId")
+        .lean();
+
+      if (!replyTarget) {
+        return NextResponse.json(
+          { error: "Replies must target an active comment on this item" },
+          { status: 400 }
+        );
+      }
+
+      const topLevelCommentId = getTopLevelCommentId(replyTarget);
+      const replyAuthor = await User.findById(replyTarget.userId).select("name").lean();
+      commentText = prependReplyMention(
+        commentText,
+        replyAuthor?.name || "User"
+      );
+
+      const finalTextValidation = validateCommentText(commentText);
+      if (finalTextValidation.error) {
+        return NextResponse.json(
+          { error: finalTextValidation.error },
+          { status: 400 }
+        );
+      }
+      commentText = finalTextValidation.text;
+
+      // Tier 1 Content Safety Gate (Write-Time Hard Reject)
+      const safetyCheck = validateContentSafety([commentText]);
+      if (!safetyCheck.isSafe) {
+        return NextResponse.json({ error: safetyCheck.error }, { status: 400 });
+      }
+
       parentComment = await Comment.findOneAndUpdate(
         {
-          _id: parentCommentId,
+          _id: topLevelCommentId,
           entityType,
           entityId,
           parentCommentId: null,
@@ -108,9 +149,15 @@ export async function POST(req) {
 
       if (!parentComment) {
         return NextResponse.json(
-          { error: "Replies must belong to an active top-level comment on this item" },
+          { error: "The top-level comment is no longer active" },
           { status: 400 }
         );
+      }
+    } else {
+      // Tier 1 Content Safety Gate (Write-Time Hard Reject)
+      const safetyCheck = validateContentSafety([commentText]);
+      if (!safetyCheck.isSafe) {
+        return NextResponse.json({ error: safetyCheck.error }, { status: 400 });
       }
     }
 
@@ -120,7 +167,7 @@ export async function POST(req) {
         userId,
         entityType,
         entityId,
-        text: text.trim(),
+        text: commentText,
         parentCommentId: parentComment?._id || null,
       });
     } catch (createErr) {
@@ -204,13 +251,30 @@ export async function POST(req) {
       let modelStr = "";
 
       if (parentCommentId) {
-        // It's a REPLY to a comment
-        if (parentComment?.userId) {
-          recipientId = parentComment.userId;
-          link = (entityType === "wheel" || entityType === "uwheel")
-            ? `/wheels/${entityId}` // fallback, could fetch wheel for exact link
+        link = (entityType === "wheel" || entityType === "uwheel")
+          ? `/wheels/${entityId}`
+          : entityType === "list"
+            ? `/lists/${entityId}`
             : `/posts/${entityId}`;
-          modelStr = "Comment";
+        modelStr = "Comment";
+
+        const recipientIds = new Set(
+          [replyTarget?.userId, parentComment?.userId]
+            .filter(Boolean)
+            .map((id) => String(id))
+        );
+        for (const recipientId of recipientIds) {
+          if (recipientId !== String(userId)) {
+            enqueueNotification({
+              recipientId,
+              senderId: userId,
+              type: "REPLY",
+              entityId: comment._id,
+              entityModel: modelStr,
+              message: `${session.user.name || "Someone"} replied to your comment`,
+              link,
+            });
+          }
         }
       } else {
         // It's a COMMENT on a Post or Wheel
@@ -229,7 +293,7 @@ export async function POST(req) {
         }
       }
 
-      if (recipientId && String(recipientId) !== String(userId)) {
+      if (!parentCommentId && recipientId && String(recipientId) !== String(userId)) {
         enqueueNotification({
           recipientId,
           senderId: userId,
@@ -287,6 +351,44 @@ export async function GET(req) {
       return NextResponse.json({ error: "Activity not found" }, { status: 404 });
     }
 
+    const addLikeState = async (comments) => {
+      if (!comments.length) return comments;
+      const viewerObjectId = mongoose.isValidObjectId(viewerId)
+        ? new mongoose.Types.ObjectId(viewerId)
+        : null;
+      const states = await Reaction.aggregate([
+        {
+          $match: {
+            entityType: "comment",
+            entityId: { $in: comments.map((comment) => comment._id) },
+            reactionType: "like",
+          },
+        },
+        {
+          $group: {
+            _id: "$entityId",
+            likesCount: { $sum: 1 },
+            likedByCurrentUser: {
+              $max: {
+                $cond: [{ $eq: ["$userId", viewerObjectId] }, 1, 0],
+              },
+            },
+          },
+        },
+      ]);
+      const stateById = new Map(
+        states.map((state) => [String(state._id), state])
+      );
+      return comments.map((comment) => {
+        const state = stateById.get(String(comment._id));
+        return {
+          ...comment,
+          likesCount: state?.likesCount || 0,
+          likedByCurrentUser: Boolean(state?.likedByCurrentUser),
+        };
+      });
+    };
+
     // Replies for a specific parent: plain find
     if (parentCommentId && parentCommentId !== "null") {
       const replies = await Comment.find({
@@ -302,7 +404,7 @@ export async function GET(req) {
         reply.isDeleted ? { ...reply, userId: null } : reply
       );
 
-      return NextResponse.json(visibleReplies, {
+      return NextResponse.json(await addLikeState(visibleReplies), {
         status: 200,
         headers: { "Cache-Control": "private, no-store" },
       });
@@ -362,7 +464,7 @@ export async function GET(req) {
         { $project: { replies: 0, user: 0 } },
       ]);
 
-      return NextResponse.json(merged, {
+      return NextResponse.json(await addLikeState(merged), {
         status: 200,
         headers: { "Cache-Control": "private, no-store" },
       });

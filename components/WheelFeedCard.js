@@ -1,18 +1,37 @@
 "use client";
 
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
+import { usePostComposer } from "@app/PostComposerProvider";
 import { timeAgo } from "@utils/HelperFunctions";
-import { Play, ChevronRight, Users, MessageCircle } from "lucide-react";
+import {
+  ChevronRight,
+  Disc3,
+  ExternalLink,
+  Loader2,
+  MessageCircle,
+  PenSquare,
+  Play,
+  Users,
+} from "lucide-react";
+import toast from "react-hot-toast";
 import WheelMenu from "./WheelMenu";
 import { getWheelUrl } from "@utils/UrlHandler";
 import ReactionButton from "@components/ReactionButton";
 import SharePopup from "@components/SharePopup";
 import QuoteRemixMenu from "@components/QuoteRemixMenu";
+import { IMAGE_ONLY_RESULT_LABEL } from "@lib/wheelResult";
+
+const WHEEL_RING_BACKGROUND =
+  "conic-gradient(#f4f4f5 0deg 24deg, #71717a 24deg 36deg, #d4d4d8 36deg 60deg, #52525b 60deg 72deg, #f4f4f5 72deg 96deg, #71717a 96deg 108deg, #d4d4d8 108deg 132deg, #52525b 132deg 144deg, #f4f4f5 144deg 168deg, #71717a 168deg 180deg, #d4d4d8 180deg 204deg, #52525b 204deg 216deg, #f4f4f5 216deg 240deg, #71717a 240deg 252deg, #d4d4d8 252deg 276deg, #52525b 276deg 288deg, #f4f4f5 288deg 312deg, #71717a 312deg 324deg, #d4d4d8 324deg 348deg, #52525b 348deg 360deg)";
+
+function formatCount(value) {
+  return new Intl.NumberFormat().format(Math.max(0, Number(value) || 0));
+}
 
 /**
  * WheelFeedCard — renders a full-width social feed card for a wheel.
@@ -22,16 +41,29 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
   const router = useRouter();
   const { data: session } = useSession();
   const openLoginPrompt = useLoginPrompt();
+  const openPostComposer = usePostComposer();
   const [isHidden, setIsHidden] = useState(false);
-  const [imgSrc, setImgSrc] = useState(() => {
-    const full = wheel.wheelPreview || null;
-    if (!full) return null;
-    return full.endsWith(".webp") ? full.replace(".webp", "-thumb.webp") : full;
-  });
+  const [spinResult, setSpinResult] = useState(null);
+  const [isSpinning, setIsSpinning] = useState(false);
+  const [tickerIndex, setTickerIndex] = useState(0);
+  const [spinCount, setSpinCount] = useState(Number(wheel.spinCount) || 0);
+  const [brokenImageUrls, setBrokenImageUrls] = useState([]);
+  const tickerRef = useRef(null);
+  const spinLockRef = useRef(false);
+  const abortControllerRef = useRef(null);
+
   useEffect(() => {
-    const full = wheel.wheelPreview || null;
-    setImgSrc(full ? (full.endsWith(".webp") ? full.replace(".webp", "-thumb.webp") : full) : null);
-  }, [wheel._id, wheel.wheelPreview]);
+    setSpinResult(null);
+    setIsSpinning(false);
+    spinLockRef.current = false;
+    setSpinCount(Number(wheel.spinCount) || 0);
+    setBrokenImageUrls([]);
+  }, [wheel._id, wheel.spinCount]);
+
+  useEffect(() => () => {
+    if (tickerRef.current) clearInterval(tickerRef.current);
+    abortControllerRef.current?.abort();
+  }, []);
   
   // UNIFIED ROUTING: Prefer slug (official/indexed) -> fallback to ID (user/fresh).
   const wheelUrl = getWheelUrl(wheel);
@@ -50,8 +82,118 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
       String(wheel.community.id || wheel.communityId || "") !== String(currentCommunityId || "")
   );
   const firstLetter = authorName.charAt(0).toUpperCase();
+  const previewOptions = Array.isArray(wheel.previewOptions)
+    ? wheel.previewOptions
+    : [];
+  const optionCount = Number(wheel.optionCount) || previewOptions.length;
+  const isQuizPreview = wheel.wheelType === "quiz";
+  const isQuizImagePreview = wheel.previewMode === "quizImages";
+  const isImagePreview =
+    wheel.previewMode === "images" ||
+    wheel.previewMode === "mixedImages" ||
+    isQuizImagePreview;
+  const isMixedImagePreview = wheel.previewMode === "mixedImages";
+  const isLongTextPreview = wheel.previewMode === "longText";
+  const customDescription = String(wheel.description || "").trim();
+  const showDescription =
+    customDescription &&
+    !/^A custom wheel with \d+ options ready to spin\.$/i.test(customDescription);
+  const wheelId = String(wheel._id || wheel.id || "");
+  const canLinkWheel = wheel.isPublic !== false;
+  const moreTextOptions = Math.max(0, optionCount - previewOptions.length);
+  const moreImageOptions = Math.max(
+    0,
+    (Number(wheel.imageOptionCount) || previewOptions.length) - previewOptions.length
+  );
+
+  const spinInline = async () => {
+    if (spinLockRef.current) return;
+    if (!wheelId) {
+      toast.error("This wheel is unavailable.");
+      return;
+    }
+
+    spinLockRef.current = true;
+    setSpinResult(null);
+    setTickerIndex(0);
+    setIsSpinning(true);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    tickerRef.current = setInterval(() => {
+      setTickerIndex((index) => (index + 1) % Math.max(1, previewOptions.length));
+    }, 85);
+
+    try {
+      const request = fetch(`/api/wheel/${encodeURIComponent(wheelId)}/spin`, {
+        method: "POST",
+        signal: controller.signal,
+      }).then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not spin this wheel.");
+        }
+        return payload;
+      });
+      const delay = new Promise((resolve) => setTimeout(resolve, 1200));
+      const [payload] = await Promise.all([request, delay]);
+      setSpinResult(payload.wheelResult);
+      setSpinCount(
+        Number.isFinite(Number(payload.spinCount))
+          ? Number(payload.spinCount)
+          : (count) => count + 1
+      );
+    } catch (error) {
+      if (error?.name !== "AbortError") {
+        toast.error(error?.message || "Could not spin this wheel.");
+      }
+    } finally {
+      if (tickerRef.current) {
+        clearInterval(tickerRef.current);
+        tickerRef.current = null;
+      }
+      abortControllerRef.current = null;
+      spinLockRef.current = false;
+      setIsSpinning(false);
+    }
+  };
+
+  const postSpin = () => {
+    if (!spinResult) return;
+    if (!session) {
+      openLoginPrompt?.();
+      return;
+    }
+
+    const contentRef = canLinkWheel
+      ? {
+          type: "wheel",
+          externalId: wheelId,
+          slug: wheel.slug || "",
+          title: wheel.title || "Wheel",
+          image: wheel.wheelPreview || "",
+        }
+      : null;
+    openPostComposer({
+      initialText: "",
+      contentRef,
+      wheelResult: {
+        ...spinResult,
+        ...(!canLinkWheel ? { wheelTitle: wheel.title || "Wheel" } : {}),
+      },
+      communityId: wheel.communityId ? String(wheel.communityId) : undefined,
+      communityName: wheel.community?.name || "",
+      communitySlug: wheel.community?.slug || "",
+    });
+  };
+
+  const markImageFailed = (url) => {
+    setBrokenImageUrls((current) =>
+      current.includes(url) ? current : [...current, url]
+    );
+  };
+
   const handleRemixWheel = () => {
-    router.push(`/wheels/create?remix=${encodeURIComponent(wheel._id || wheel.id)}`);
+    router.push(`/wheels/create?remix=${encodeURIComponent(wheelId)}`);
   };
 
   // If the card is hidden (e.g. deleted by owner), don't render it at all.
@@ -64,7 +206,7 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
       {/* Header: Author + Time + Menu */}
       <div className="flex items-center justify-between gap-2 mb-2.5 px-4 sm:px-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex-shrink-0 w-8 h-8 rounded-full bg-gradient-to-tr from-primary/10 to-primary/5 border border-primary/10 flex items-center justify-center text-xs font-bold text-primary">
+          <div className="flex-shrink-0 h-8 w-8 rounded-full bg-gradient-to-tr from-primary/10 to-primary/5 border border-primary/10 flex items-center justify-center text-xs font-bold text-primary">
             {firstLetter}
           </div>
           <div className="leading-tight min-w-0">
@@ -81,7 +223,7 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
                   <ChevronRight size={14} className="text-muted-foreground/50 shrink-0 -mx-0.5" />
                   <Link
                     href={`/c/${wheel.community.slug}`}
-                    className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/15 transition truncate max-w-[140px] sm:max-w-[180px]"
+                    className="inline-flex items-center gap-1 rounded-full bg-muted/50 border border-border/70 px-2 py-0.5 text-[13px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition truncate max-w-[140px] sm:max-w-[180px]"
                     title={`In ${wheel.community.name}`}
                   >
                     <Users size={12} className="shrink-0" />
@@ -120,53 +262,254 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
             {wheel.title}
           </h2>
         </Link>
-        {wheel.description && (
-          <p className="text-[14px] text-muted-foreground leading-[1.45] mt-1 line-clamp-2">
-            {wheel.description}
+        {showDescription && (
+          <p className="text-[15px] text-muted-foreground leading-[1.4] mt-1 line-clamp-2">
+            {customDescription}
           </p>
         )}
       </div>
 
-      {/* Vertical Feed-Optimized Wheel Showcase (Zero-canvas static graphic with CTA pill) */}
       <div className="px-4 sm:px-0">
-        <Link
-          href={wheelUrl}
-          className="relative block w-full aspect-square max-w-[200px] sm:max-w-[220px] max-h-[220px] mx-auto rounded-2xl bg-muted/20 border border-border/50 overflow-hidden p-2 sm:p-2.5"
-        >
-          {/* Wheel Graphic Container */}
-          <div className="relative w-full h-full flex items-center justify-center">
-            {imgSrc ? (
-              <Image
-                src={imgSrc}
-                alt={wheel.title}
-                width={220}
-                height={220}
-                className="w-full h-full object-contain drop-shadow-md"
-                onError={() => {
-                  if (imgSrc !== wheel.wheelPreview && wheel.wheelPreview) {
-                    setImgSrc(wheel.wheelPreview);
-                  } else {
-                    setImgSrc(null);
-                  }
-                }}
-              />
+        <section className="relative isolate overflow-hidden rounded-xl border border-white/10 bg-[#141417]">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-7 -top-10 h-40 w-40 rounded-full opacity-[0.18] sm:opacity-[0.1]"
+            style={{ background: WHEEL_RING_BACKGROUND }}
+          >
+            <div className="absolute inset-[34%] rounded-full border border-black/40 bg-[#141417]/90" />
+          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 z-[1] w-32 bg-gradient-to-l from-[#141417] via-[#141417]/75 to-transparent"
+          />
+
+          <div className="relative z-10 p-3.5 sm:p-4">
+            {isImagePreview ? (
+              <div className="flex items-start gap-2">
+                {previewOptions.slice(0, 4).map((option, index) => (
+                  <div
+                    key={`${option.imageUrl}-${index}`}
+                    className="w-16 shrink-0 sm:w-[76px]"
+                  >
+                    <div
+                      className={`relative aspect-square overflow-hidden rounded-lg border bg-[#1C1C21] ${
+                        isSpinning && tickerIndex === index
+                          ? "border-white/80 ring-1 ring-white/60"
+                          : "border-white/10"
+                      }`}
+                    >
+                      {brokenImageUrls.includes(option.imageUrl) ? (
+                        <div className="flex h-full items-center justify-center text-white/50">
+                          <Disc3 size={22} />
+                        </div>
+                      ) : (
+                        <Image
+                          src={option.imageUrl}
+                          alt={
+                            isQuizImagePreview
+                              ? "Mystery quiz image"
+                              : option.label || wheel.title || "Wheel option"
+                          }
+                          fill
+                          sizes="(max-width: 480px) 64px, 76px"
+                          unoptimized
+                          onError={() => markImageFailed(option.imageUrl)}
+                          className="object-cover object-[50%_20%]"
+                        />
+                      )}
+                      {isQuizImagePreview && (
+                        <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/75 text-xs font-black text-white">
+                          ?
+                        </span>
+                      )}
+                      {index === 3 && moreImageOptions > 0 && (
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-sm font-bold text-white">
+                          +{formatCount(moreImageOptions)}
+                        </span>
+                      )}
+                    </div>
+                    {isMixedImagePreview && option.label && (
+                      <p className="mt-1 truncate text-center text-[11px] font-medium text-foreground/80">
+                        {option.label}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : isLongTextPreview ? (
+              <div className="space-y-1.5">
+                {previewOptions.slice(0, 2).map((option, index) => (
+                  <div
+                    key={`${option.label}-${index}`}
+                    className="flex min-w-0 items-start gap-2 text-sm leading-5 text-foreground/90"
+                  >
+                    <span className="mt-[0.45em] h-1.5 w-1.5 shrink-0 rounded-full bg-white/45" />
+                    <p
+                      title={option.label}
+                      className="min-w-0 break-words line-clamp-2 sm:line-clamp-1"
+                    >
+                      {option.label}
+                    </p>
+                  </div>
+                ))}
+                {moreTextOptions > 0 && (
+                  <p className="pl-3.5 text-xs font-medium text-muted-foreground">
+                    +{formatCount(moreTextOptions)} more prompts
+                  </p>
+                )}
+              </div>
+            ) : isQuizPreview ? (
+              <div className="rounded-lg border border-white/10 bg-black/20 px-3 py-2.5">
+                {previewOptions[0] ? (
+                  <p
+                    title={previewOptions[0].label}
+                    className="text-[15px] font-semibold leading-[1.4] text-foreground/95 line-clamp-2"
+                  >
+                    {previewOptions[0].label}
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Open the wheel to start the quiz.
+                  </p>
+                )}
+                {moreTextOptions > 0 && (
+                  <p className="mt-1.5 text-xs font-medium text-muted-foreground">
+                    +{formatCount(moreTextOptions)} more questions
+                  </p>
+                )}
+              </div>
             ) : (
-              <div className="w-32 h-32 rounded-full border-4 border-dashed border-border/60 flex items-center justify-center">
-                <span className="text-3xl font-black text-muted-foreground/30">
-                  {wheel.title?.charAt(0).toUpperCase()}
-                </span>
+              <div className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap">
+                {previewOptions.map((option, index) => (
+                  <span
+                    key={`${option.label}-${index}`}
+                    className={`max-w-[140px] truncate rounded-full border px-3 py-1.5 text-sm font-medium text-foreground/90 ${
+                      isSpinning && tickerIndex === index
+                        ? "border-white/70 bg-white/15"
+                        : "border-white/10 bg-white/[0.04]"
+                    }`}
+                    title={option.label}
+                  >
+                    {option.label}
+                  </span>
+                ))}
+                {moreTextOptions > 0 && (
+                  <span className="max-w-[140px] truncate rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-sm font-semibold text-muted-foreground">
+                    +{formatCount(moreTextOptions)} more
+                  </span>
+                )}
+                {previewOptions.length === 0 && (
+                  <span className="text-sm text-muted-foreground">
+                    No preview options available
+                  </span>
+                )}
               </div>
             )}
 
-            {/* Floating Pill CTA */}
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-background/90 dark:bg-card/90 backdrop-blur-md border border-border/80 text-foreground font-black text-xs tracking-wide shadow-lg">
-                <Play size={11} fill="currentColor" />
-                <span>SPIN WHEEL</span>
-              </span>
+            {isSpinning && previewOptions[tickerIndex]?.label && (
+              <p className="mt-2 text-sm font-semibold text-foreground" aria-live="polite">
+                Spinning: {previewOptions[tickerIndex].label}
+              </p>
+            )}
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+              <p className="text-[13px] font-medium text-muted-foreground">
+                {isQuizPreview && (
+                  <span className="mr-1.5 rounded-full border border-white/10 bg-white/[0.06] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-foreground/80">
+                    Quiz
+                  </span>
+                )}
+                {formatCount(optionCount)}{" "}
+                {isQuizPreview
+                  ? optionCount === 1
+                    ? "question"
+                    : "questions"
+                  : isLongTextPreview
+                    ? optionCount === 1
+                      ? "prompt"
+                      : "prompts"
+                    : optionCount === 1
+                      ? "option"
+                      : "options"}
+                <span className="mx-1.5">·</span>
+                {formatCount(spinCount)} {spinCount === 1 ? "spin" : "spins"}
+              </p>
+              {isQuizPreview ? (
+                <Link
+                  href={wheelUrl}
+                  className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-white px-4 text-sm font-bold text-[#09090B] transition hover:bg-zinc-200"
+                >
+                  <Play className="h-3.5 w-3.5" fill="currentColor" />
+                  Play
+                </Link>
+              ) : !spinResult ? (
+                <button
+                  type="button"
+                  onClick={spinInline}
+                  disabled={isSpinning || optionCount < 1}
+                  className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-white px-4 text-sm font-bold text-[#09090B] transition hover:bg-zinc-200 disabled:cursor-wait disabled:opacity-60"
+                >
+                  {isSpinning ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5" fill="currentColor" />
+                  )}
+                  {isSpinning ? "Spinning…" : "Spin"}
+                </button>
+              ) : null}
             </div>
           </div>
-        </Link>
+
+          {spinResult && (
+            <div className="relative z-10 border-t border-white/10 bg-white/[0.035] px-3.5 py-3 sm:px-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {spinResult.resultImageUrl && (
+                    <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#1C1C21]">
+                      <Image
+                        src={spinResult.resultImageUrl}
+                        alt=""
+                        fill
+                        unoptimized
+                        className="object-cover object-[50%_20%]"
+                      />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                      Landed on
+                    </p>
+                    <p className="break-words text-sm font-extrabold text-foreground">
+                      {spinResult.resultLabel === IMAGE_ONLY_RESULT_LABEL
+                        ? "Image result"
+                        : spinResult.resultLabel}
+                    </p>
+                  </div>
+                </div>
+                <span className="shrink-0 text-[11px] font-medium text-muted-foreground">
+                  1 of {formatCount(spinResult.sliceCount || optionCount)}
+                </span>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Link
+                  href={wheelUrl}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-white/15 px-3 text-[13px] font-semibold text-foreground transition hover:bg-white/10"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Open wheel
+                </Link>
+                <button
+                  type="button"
+                  onClick={postSpin}
+                  className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white px-3.5 text-[13px] font-bold text-[#09090B] transition hover:bg-zinc-200"
+                >
+                  <PenSquare className="h-3.5 w-3.5" />
+                  Post spin
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
       </div>
 
       {/* Unified Flat Action Bar: Like -> Comment -> Remix -> Share */}

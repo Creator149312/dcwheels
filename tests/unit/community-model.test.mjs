@@ -12,6 +12,8 @@ import WheelAnalytics from "../../models/wheelAnalytics.js";
 import { feedCache } from "../../lib/feedCache.js";
 import {
   getActivityTaxonomyUpdateSelection,
+  getFallbackCommunitySlugForTopic,
+  invalidateTaxonomyCommunityCache,
   resolveActivityTaxonomy,
 } from "../../lib/activityTaxonomy.js";
 import { syncTopicPageCommunityId } from "../../lib/topicCommunitySync.js";
@@ -206,6 +208,91 @@ test("topic-only activity taxonomy derives its active primary Community", async 
     TopicPage.exists = originals.topicExists;
     CommunitySubject.findOne = originals.subjectFindOne;
     Community.exists = originals.communityExists;
+  }
+});
+
+test("activity taxonomy falls back to umbrella communities based on topic type and source", async () => {
+  assert.equal(getFallbackCommunitySlugForTopic({ type: "anime" }), "anime");
+  assert.equal(getFallbackCommunitySlugForTopic({ type: "movie" }), "movies");
+  assert.equal(getFallbackCommunitySlugForTopic({ type: "game" }), "gaming");
+  assert.equal(getFallbackCommunitySlugForTopic({ type: "character", source: "Anilist" }), "anime");
+  assert.equal(getFallbackCommunitySlugForTopic({ type: "character", source: "TMDB" }), "movies");
+  assert.equal(getFallbackCommunitySlugForTopic({ type: "character", source: "RAWG" }), "gaming");
+  assert.equal(getFallbackCommunitySlugForTopic({ type: "custom" }), null);
+  assert.equal(getFallbackCommunitySlugForTopic({ type: "other" }), null);
+
+  const topicPageId = new TopicPage()._id;
+  const animeCommunityId = new Community()._id;
+  const customCommunityId = new Community()._id;
+
+  invalidateTaxonomyCommunityCache();
+
+  const originals = {
+    topicExists: TopicPage.exists,
+    topicFindById: TopicPage.findById,
+    subjectFindOne: CommunitySubject.findOne,
+    communityFindOne: Community.findOne,
+    communityExists: Community.exists,
+  };
+
+  let topicDoc = { type: "anime", source: "Anilist" };
+  let primaryLink = null;
+
+  TopicPage.exists = async () => true;
+  TopicPage.findById = () => ({
+    select() {
+      return {
+        lean: async () => topicDoc,
+      };
+    },
+  });
+  CommunitySubject.findOne = () => ({
+    select() {
+      return {
+        lean: async () => primaryLink,
+      };
+    },
+  });
+  Community.findOne = ({ slug }) => ({
+    select() {
+      return {
+        lean: async () => (slug === "anime" ? { _id: animeCommunityId } : null),
+      };
+    },
+  });
+  Community.exists = async () => true;
+
+  try {
+    // 1. Unlinked anime topic falls back to /c/anime
+    const resultFallback = await resolveActivityTaxonomy({ topicPageId });
+    assert.deepEqual(resultFallback, {
+      topicPageId,
+      communityId: animeCommunityId,
+    });
+
+    // 2. Curated primary link overrides the fallback
+    primaryLink = { communityId: customCommunityId };
+    const resultCurated = await resolveActivityTaxonomy({ topicPageId });
+    assert.deepEqual(resultCurated, {
+      topicPageId,
+      communityId: customCommunityId,
+    });
+
+    // 3. Custom unlinked topic resolves to null
+    primaryLink = null;
+    topicDoc = { type: "custom" };
+    const resultCustom = await resolveActivityTaxonomy({ topicPageId });
+    assert.deepEqual(resultCustom, {
+      topicPageId,
+      communityId: null,
+    });
+  } finally {
+    TopicPage.exists = originals.topicExists;
+    TopicPage.findById = originals.topicFindById;
+    CommunitySubject.findOne = originals.subjectFindOne;
+    Community.findOne = originals.communityFindOne;
+    Community.exists = originals.communityExists;
+    invalidateTaxonomyCommunityCache();
   }
 });
 

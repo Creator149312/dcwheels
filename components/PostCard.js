@@ -12,6 +12,7 @@ import { MoreHorizontal, ChevronLeft, ChevronRight, Disc3, Film, Gamepad2, Tv, U
 import PostActionBar from "@components/PostActionBar";
 import DilemmaViewer from "@components/DilemmaViewer";
 import { observePostImpression } from "@components/postImpressionTracker";
+import WheelResultCard from "@components/WheelResultCard";
 
 const ENTITY_TYPE_ICONS = {
   wheel: Disc3,
@@ -96,7 +97,13 @@ const PREVIEWABLE_ENTITY_TYPES = new Set(["anime", "movie", "game", "character"]
  * PostCard — renders a single post from the feed
  * Handles both statement posts and polls
  */
-function PostCard({ post, defaultOpenComments = false, currentContextId = null, currentCommunityId = null }) {
+function PostCard({
+  post,
+  defaultOpenComments = false,
+  currentContextId = null,
+  currentTopicPageId = null,
+  currentCommunityId = null,
+}) {
   const articleRef = useRef(null);
   const entityScrollerRef = useRef(null);
   const imageScrollerRef = useRef(null);
@@ -105,7 +112,6 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
   const openPostComposer = usePostComposer();
   const [showComments, setShowComments] = useState(defaultOpenComments);
   const [commentCount, setCommentCount] = useState(post.commentCount || 0);
-  const [defendPrompt, setDefendPrompt] = useState(null);
   const [isExpired, setIsExpired] = useState(false);
 
   // Top-right post menu
@@ -291,8 +297,12 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
             title: liveLinkedWheel.title || "Untitled Wheel",
           }
         : null;
+  const isCurrentTopicFeedStage =
+    currentTopicPageId && post._feedStage !== "community";
   const showCommunityBadge = Boolean(
-    post.community?.slug &&
+    !headerEntity &&
+      !isCurrentTopicFeedStage &&
+      post.community?.slug &&
       post.community?.name &&
       String(post.community.id || post.communityId || "") !== String(currentCommunityId || "")
   );
@@ -307,11 +317,11 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
       {/* Header: Author + Time */}
       <div className="flex items-center justify-between gap-2 mb-2.5 px-4 sm:px-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex-shrink-0 w-8 h-8 rounded-full bg-gradient-to-tr from-primary/10 to-primary/5 border border-primary/10 flex items-center justify-center text-xs font-bold text-primary">
+          <div className="flex-shrink-0 h-8 w-8 rounded-full bg-gradient-to-tr from-primary/10 to-primary/5 border border-primary/10 flex items-center justify-center text-xs font-bold text-primary">
             {displayName.charAt(0).toUpperCase()}
           </div>
           <div className="leading-tight min-w-0">
-            <div className="flex items-center gap-1 text-[15px] min-w-0">
+            <div className="flex items-center gap-1 text-[15px] min-w-0 whitespace-nowrap">
               <Link
                 href={`/u/${encodeURIComponent((post.authorHandle || post.authorName || "someone").toLowerCase())}`}
                 className="font-bold text-foreground hover:underline transition truncate shrink-0 max-w-[140px] sm:max-w-[200px]"
@@ -329,7 +339,7 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
                   />
                   <Link
                     href={getEntityHref(headerEntity)}
-                    className="inline-flex items-center gap-1 font-bold text-foreground hover:text-primary hover:underline transition min-w-0 truncate max-w-[155px] sm:max-w-[260px]"
+                    className="inline-flex min-w-0 shrink items-center gap-1 truncate font-bold text-foreground hover:text-primary hover:underline transition max-w-[155px] sm:max-w-[260px]"
                     title={headerEntity.title || "View topic"}
                   >
                     {HeaderEntityIcon && (
@@ -354,7 +364,7 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
                   />
                   <Link
                     href={`/c/${post.community.slug}`}
-                    className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/15 transition truncate max-w-[140px] sm:max-w-[180px]"
+                    className="inline-flex min-w-0 shrink items-center gap-1 rounded-full bg-muted/50 border border-border/70 px-2 py-0.5 text-[13px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition truncate max-w-[140px] sm:max-w-[180px]"
                     title={`In ${post.community.name}`}
                   >
                     <Users size={12} className="shrink-0" />
@@ -386,7 +396,7 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
           <div className="relative">
             <button
               onClick={() => setMenuOpen((v) => !v)}
-              className="p-1.5 rounded-full hover:bg-muted text-muted-foreground transition"
+              className="inline-flex min-h-10 min-w-10 items-center justify-center shrink-0 rounded-full hover:bg-muted text-muted-foreground transition"
               aria-label="Post options"
             >
               <MoreHorizontal size={18} />
@@ -413,30 +423,40 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
       </div>
 
       {/* Post Text content (Threads-style 15px scale) */}
-      <div className="mb-2.5 px-4 sm:px-0">
-        <p className={`text-[15px] leading-[1.45] text-foreground whitespace-pre-wrap ${post.hasTruncation && !isExpanded ? "line-clamp-4" : ""}`}>
-          {renderContent(post.content)}
-        </p>
+      {post.content?.trim() && (
+        <div className="mb-2.5 px-4 sm:px-0">
+          <p className={`text-[15px] leading-[1.45] text-foreground whitespace-pre-wrap ${post.hasTruncation && !isExpanded ? "line-clamp-4" : ""}`}>
+            {renderContent(post.content)}
+          </p>
 
-        {post.hasTruncation && !isExpanded && (
-          <button
-            onClick={() => setIsExpanded(true)}
-            className="text-muted-foreground hover:text-foreground text-[14px] font-medium hover:underline mt-1 inline-block"
-          >
-            See more
-          </button>
-        )}
-      </div>
+          {post.hasTruncation && !isExpanded && (
+            <button
+              onClick={() => setIsExpanded(true)}
+              className="text-muted-foreground hover:text-foreground text-[14px] font-medium hover:underline mt-1 inline-block"
+            >
+              See more
+            </button>
+          )}
+        </div>
+      )}
+
+      {post.wheelResult && (
+        <WheelResultCard
+          wheelResult={post.wheelResult}
+          contentRef={post.contentRef}
+          href={liveLinkedWheelUrl || ""}
+        />
+      )}
 
       {postImages.length === 1 && (
-        <div className="mb-3 px-4 sm:px-0">
+        <div className="mt-2.5 mb-3 flex justify-start px-4 sm:px-0">
           <button
             type="button"
             onClick={() => {
               setActiveImageIndex(0);
               setLightboxOpen(true);
             }}
-            className="flex max-w-full items-center justify-center overflow-hidden rounded-xl border border-border/40 bg-muted/20 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
+            className="block max-w-full cursor-zoom-in rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             aria-label="Open post image"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -449,7 +469,7 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
               }
               sizes="(max-width: 480px) 480px, (max-width: 780px) 780px, 1080px"
               alt="Post attachment"
-              className="block h-auto max-h-[480px] w-auto max-w-full rounded-xl object-contain"
+              className="block h-auto max-h-[440px] w-auto max-w-full rounded-xl bg-[#1C1C21] ring-1 ring-inset ring-white/10 object-contain sm:max-h-[480px]"
               loading="lazy"
               decoding="async"
             />
@@ -473,7 +493,7 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
                   setActiveImageIndex(index);
                   setLightboxOpen(true);
                 }}
-                className="flex w-[76vw] max-w-[300px] shrink-0 snap-start aspect-[4/5] items-center justify-center overflow-hidden rounded-xl border border-border/40 bg-muted/30 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
+                className="flex h-[260px] w-[76vw] max-w-[300px] shrink-0 snap-start items-center justify-center overflow-hidden rounded-xl cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset sm:h-[300px]"
                 aria-label={`Open image ${index + 1} of ${postImages.length}`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -486,7 +506,7 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
                   }
                   sizes="(max-width: 480px) 76vw, 300px"
                   alt={`Post attachment ${index + 1}`}
-                  className="h-full w-full object-contain"
+                  className="h-full w-full rounded-xl bg-[#1C1C21] ring-1 ring-inset ring-white/10 object-cover object-[50%_20%]"
                   loading={index < 2 ? "eager" : "lazy"}
                   decoding="async"
                 />
@@ -548,31 +568,20 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
             post={post}
             postId={post._id || post.id}
             initialVotedOptionId={post.userVotedOptionId || null}
-            onVoteSuccess={(optionText) => {
-              setDefendPrompt(optionText || "your pick");
+            onDefendPick={() => {
+              const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+              if (isMobile) {
+                window.dispatchEvent(new CustomEvent("comments:open-drawer", {
+                  detail: { entityId: String(post._id || post.id) },
+                }));
+                return;
+              }
               setShowComments(true);
+              setTimeout(() => {
+                window.dispatchEvent(new CustomEvent("comment-form:focus"));
+              }, 150);
             }}
           />
-
-          {/* Defend Your Take viral prompt */}
-          {defendPrompt && (
-            <div className="mt-3 flex items-center justify-between rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs sm:text-sm animate-in fade-in slide-in-from-top-1">
-              <span className="font-medium text-foreground">
-                Voted for <span className="font-bold text-primary">&ldquo;{defendPrompt}&rdquo;</span>? Defend your take in the comments!
-              </span>
-              <button
-                onClick={() => {
-                  setShowComments(true);
-                  setTimeout(() => {
-                    window.dispatchEvent(new CustomEvent("comment-form:focus"));
-                  }, 150);
-                }}
-                className="shrink-0 font-bold text-primary hover:underline ml-2"
-              >
-                Comment &rarr;
-              </button>
-            </div>
-          )}
         </div>
       )}
 
@@ -780,19 +789,19 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
             }
             onClick={(event) => event.stopPropagation()}
               aria-label={`Quoted ${quotedContentPreview.contentType}: ${quotedContentPreview.title || "Untitled"}`}
-              className="flex min-w-0 items-center gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2 transition-colors hover:bg-muted/35"
+              className="inline-flex min-w-0 max-w-full items-center gap-1.5 py-1 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
               {quotedContentPreview.contentType === "wheel" ? (
                 <Disc3 size={14} className="shrink-0 text-primary/80" />
               ) : (
                 <Layers size={14} className="shrink-0 text-primary/80" />
               )}
-              <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                {quotedContentPreview.contentType}
-              </span>
-              <span className="text-muted-foreground/40">·</span>
-              <span className="min-w-0 truncate text-xs font-semibold text-foreground">
+              <span className="shrink-0">↳</span>
+              <span className="min-w-0 truncate font-semibold text-foreground/90">
                 {quotedContentPreview.title || "Untitled"}
+              </span>
+              <span className="shrink-0 capitalize">
+                {quotedContentPreview.contentType}
               </span>
               <ChevronRight size={14} className="ml-auto shrink-0 text-muted-foreground/60" />
           </Link>
@@ -839,17 +848,17 @@ function PostCard({ post, defaultOpenComments = false, currentContextId = null, 
             <Link
               href={`${liveLinkedListUrl}?view=tiered&mode=remix`}
               onClick={(e) => e.stopPropagation()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 hover:bg-primary/15 text-primary border border-primary/20 text-xs font-bold transition-colors active:scale-95"
+              className="inline-flex items-center gap-1.5 rounded-full bg-foreground/[0.08] px-3 py-1.5 text-xs font-bold text-foreground transition-colors hover:bg-foreground/[0.14] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               title="Rank this list in your own order"
             >
               <Trophy size={13} />
               <span>Rank this</span>
             </Link>
-          ) : liveLinkedWheel && liveLinkedWheelUrl ? (
+          ) : liveLinkedWheel && liveLinkedWheelUrl && !post.wheelResult ? (
             <Link
               href={liveLinkedWheelUrl}
               onClick={(e) => e.stopPropagation()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 hover:bg-primary/15 text-primary border border-primary/20 text-xs font-bold transition-colors active:scale-95"
+              className="inline-flex items-center gap-1.5 rounded-full bg-foreground/[0.08] px-3 py-1.5 text-xs font-bold text-foreground transition-colors hover:bg-foreground/[0.14] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               title="Spin this wheel"
             >
               <Disc3 size={13} />

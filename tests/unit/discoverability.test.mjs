@@ -6,11 +6,12 @@ import {
   isWheelDiscoverable,
 } from "../../lib/discoverability.js";
 
-test("Post discoverability accepts substantial text, polls, or images", () => {
+test("Post discoverability accepts substantial text, polls, images, or wheel results", () => {
   assert.equal(isPostDiscoverable({ content: "A substantive post" }), true);
   assert.equal(isPostDiscoverable({ content: "Short" }), false);
   assert.equal(isPostDiscoverable({ hasPoll: true }), true);
   assert.equal(isPostDiscoverable({ images: [{ image: "https://example.com/image.jpg" }] }), true);
+  assert.equal(isPostDiscoverable({ wheelResult: { resultLabel: "Kazen" } }), true);
 });
 
 test("Wheel discoverability requires four segments", () => {

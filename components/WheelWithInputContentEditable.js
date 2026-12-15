@@ -47,6 +47,11 @@ const WheelWithInputContentEditable = ({
   wheelTypeProp = "basic",
   relatedWheelsSlot,
   wheelId = null,
+  wheelTopicPage = null,
+  wheelCommunityId = null,
+  wheelCommunityName = "",
+  wheelCommunitySlug = "",
+  wheelIsPublic = true,
 }) => {
   const { wheelData, segData, setSegData, data, MAX_SPIN_TIME, wheelType } =
     useContext(SegmentsContext);
@@ -308,6 +313,7 @@ const WheelWithInputContentEditable = ({
             <WinnerPopup
               winner={winner}
               prizeNumber={prizeNumber}
+              wheelTitle={pageWheelTitle}
               setWinner={setWinner}
               segData={segData}
               setSegData={setSegData}
@@ -317,6 +323,11 @@ const WheelWithInputContentEditable = ({
               wheelId={wheelId}
               wheelSlug={wheelSlug}
               wheelPreview={pageWheelPreview}
+              wheelTopicPage={wheelTopicPage}
+              wheelCommunityId={wheelCommunityId}
+              wheelCommunityName={wheelCommunityName}
+              wheelCommunitySlug={wheelCommunitySlug}
+              wheelIsPublic={wheelIsPublic}
             />
           )}
 

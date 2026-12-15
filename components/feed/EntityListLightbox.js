@@ -552,7 +552,7 @@ export default function EntityListLightbox({
             <div>
               <Link
                 href={`/c/${detail.community.slug}`}
-                className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/25 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/15 transition"
+                className="inline-flex items-center gap-1.5 rounded-full bg-muted/50 border border-border/70 px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition"
               >
                 <Users className="w-3.5 h-3.5 shrink-0" />
                 <span>Part of {detail.community.name} Community</span>

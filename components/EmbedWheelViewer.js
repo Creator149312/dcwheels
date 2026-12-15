@@ -24,6 +24,13 @@ export default function EmbedWheelViewer({
   wheelPresetSettings,
   wheelTitle,
   wheelId,
+  wheelSlug = "",
+  wheelPreview = "",
+  wheelTopicPage = null,
+  wheelCommunityId = null,
+  wheelCommunityName = "",
+  wheelCommunitySlug = "",
+  wheelIsPublic = true,
 }) {
   const { wheelData, segData, data, MAX_SPIN_TIME, setSegData } = useContext(SegmentsContext);
 
@@ -69,12 +76,21 @@ export default function EmbedWheelViewer({
       <WinnerPopup
         winner={winner}
         prizeNumber={prizeNumber}
+        wheelTitle={wheelTitle}
         setWinner={setWinner}
         segData={segData}
         setSegData={setSegData}
         setShowCelebration={setShowCelebration}
         mustSpin={mustSpin}
+        onSpinAgain={handleSpinClick}
         wheelId={wheelId}
+        wheelSlug={wheelSlug}
+        wheelPreview={wheelPreview}
+        wheelTopicPage={wheelTopicPage}
+        wheelCommunityId={wheelCommunityId}
+        wheelCommunityName={wheelCommunityName}
+        wheelCommunitySlug={wheelCommunitySlug}
+        wheelIsPublic={wheelIsPublic}
       />
 
       {/* Wheel area */}

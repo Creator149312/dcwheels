@@ -93,14 +93,16 @@ export default async function TopicPageLayout({
     <EntityTrackingProvider entityId={String(pageDoc._id)}>
       <main className="mx-auto min-h-screen max-w-2xl px-0 py-5">
         {/* 1. Threads-style Header with H1, status button, (...) menu, and synopsis */}
-        <TopicPageHeader
-          topic={heroTopic}
-          communitySlot={
-            <Suspense fallback={null}>
-              <RelatedCommunities topicPageId={pageDoc._id} />
-            </Suspense>
-          }
-        />
+        <div className="px-4 sm:px-0">
+          <TopicPageHeader
+            topic={heroTopic}
+            communitySlot={
+              <Suspense fallback={null}>
+                <RelatedCommunities topicPageId={pageDoc._id} />
+              </Suspense>
+            }
+          />
+        </div>
 
         {/* 2. Rounded Feed Container with Top/Recent tabs + "Post about ..." + Stream */}
         <Suspense fallback={<FeedSkeleton />}>

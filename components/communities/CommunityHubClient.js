@@ -18,7 +18,6 @@ import {
   Tv,
   Gamepad2,
   User as UserIcon,
-  Search,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import FollowButton from "@components/FollowButton";
@@ -186,8 +185,6 @@ export default function CommunityHubClient({
   const [followerCount, setFollowerCount] = useState(initialFollowerCount);
   const [sortTab, setSortTab] = useState("top"); // "top" | "recent"
   const [docFilter, setDocFilter] = useState("post,wheel,list");
-  const [searchInput, setSearchInput] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
 
@@ -219,8 +216,9 @@ export default function CommunityHubClient({
 
   return (
     <main className="mx-auto min-h-screen max-w-2xl px-0 py-6">
-      {/* Clean Threads-style Header */}
-      <header className="pb-4">
+      <div className="px-4 sm:px-0">
+        {/* Clean Threads-style Header */}
+        <header className="pb-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary border border-primary/20">
@@ -273,7 +271,7 @@ export default function CommunityHubClient({
                     onClick={() => setMenuOpen(false)}
                     className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-semibold hover:bg-muted transition-colors"
                   >
-                    <Disc3 size={15} className="text-violet-500" />
+                    <Disc3 size={15} className="text-muted-foreground" />
                     <span>Create Wheel</span>
                   </Link>
                   <Link
@@ -352,10 +350,11 @@ export default function CommunityHubClient({
             {community.description}
           </p>
         )}
-      </header>
+        </header>
 
-      {/* Horizontal Subject Carousel */}
-      <SubjectCarousel subjects={subjects} />
+        {/* Horizontal Subject Carousel */}
+        <SubjectCarousel subjects={subjects} />
+      </div>
 
       {/* Rounded Threads-style Feed Container */}
       <div className="mt-2 rounded-t-2xl sm:rounded-2xl border border-border/70 bg-card/30 overflow-hidden">
@@ -391,44 +390,6 @@ export default function CommunityHubClient({
           </button>
         </div>
 
-        <form
-          className="flex items-center gap-2 border-b border-border/60 px-3 py-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setSearchQuery(searchInput.trim());
-          }}
-          role="search"
-        >
-          <Search size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-          <input
-            type="search"
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            placeholder={`Search ${community.name}`}
-            aria-label={`Search ${community.name}`}
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchInput("");
-                setSearchQuery("");
-              }}
-              aria-label="Clear community search"
-              className="rounded-full p-1 text-muted-foreground hover:text-foreground"
-            >
-              <X size={15} />
-            </button>
-          )}
-          <button
-            type="submit"
-            className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
-          >
-            Search
-          </button>
-        </form>
-
         {/* Inline Quick Composer */}
         <div className="border-b border-border/60">
           <CreatePostTeaser
@@ -460,11 +421,10 @@ export default function CommunityHubClient({
         {/* Community Feed Stream */}
         <section aria-label="Community activity">
           <InfiniteFeedStream
-            key={`${community.id}-${sortTab}-${docFilter}-${searchQuery}`}
+            key={`${community.id}-${sortTab}-${docFilter}`}
             communityId={community.id}
             docType={docFilter}
             sort={sortTab === "recent" ? "recent" : ""}
-            q={searchQuery || null}
           />
         </section>
       </div>

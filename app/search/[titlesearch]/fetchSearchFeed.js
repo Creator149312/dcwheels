@@ -6,6 +6,7 @@ import Wheel from "@models/wheel";
 import User from "@models/user";
 import { runTopicAtlasSearch } from "@lib/search/topicSearch";
 import { runWheelAtlasSearch } from "@lib/search/wheelSearch";
+import { enrichWheelFeedRows } from "@lib/wheelFeedData";
 import { unstable_cache } from "next/cache";
 
 const SEARCH_CACHE_TTL = 120; // 2 minutes server-side cache for high-traffic search terms
@@ -505,16 +506,31 @@ async function searchWheelsDirectUncached(rawQuery, { limit = 6, skip = 0 } = {}
   await connectMongoDB();
 
   const wheelProjection =
-    "_id title description slug wheelPreview authorName authorHandle authorProfileImage tags likeCount commentCount isPublic createdAt data";
+    "_id title description slug wheelPreview authorName authorHandle authorProfileImage tags likeCount commentCount quoteCount shareCount communityId isPublic createdAt";
 
   try {
-    const docs = await runWheelAtlasSearch(Wheel, q, limit + 1 + skip, { data: 1 });
+    const docs = await runWheelAtlasSearch(Wheel, q, limit + 1 + skip, {
+      description: 1,
+      wheelPreview: 1,
+      authorName: 1,
+      authorHandle: 1,
+      authorProfileImage: 1,
+      tags: 1,
+      likeCount: 1,
+      commentCount: 1,
+      quoteCount: 1,
+      shareCount: 1,
+      communityId: 1,
+      isPublic: 1,
+      createdAt: 1,
+    });
     if (docs && docs.length > 0) {
       const paged = docs.slice(skip, skip + limit + 1);
       const hasMore = paged.length > limit;
       const sliceDocs = paged.slice(0, limit);
+      const feedWheels = await enrichWheelFeedRows(sliceDocs);
       return {
-        wheels: sliceDocs.map((r) => ({
+        wheels: feedWheels.map((r) => ({
           _id: String(r._id),
           id: String(r._id),
           docType: "wheel",
@@ -528,10 +544,17 @@ async function searchWheelsDirectUncached(rawQuery, { limit = 6, skip = 0 } = {}
           tags: r.tags || [],
           likeCount: r.likeCount || 0,
           commentCount: r.commentCount || 0,
+          quoteCount: r.quoteCount || 0,
+          shareCount: r.shareCount || 0,
+          communityId: r.communityId ? String(r.communityId) : null,
           isPublic: r.isPublic ?? true,
           createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : new Date().toISOString(),
-          segmentCount: Array.isArray(r.data) ? r.data.length : 0,
-          data: { length: Array.isArray(r.data) ? r.data.length : 0 },
+          wheelType: r.wheelType || "basic",
+          optionCount: r.optionCount,
+          imageOptionCount: r.imageOptionCount,
+          previewMode: r.previewMode,
+          previewOptions: r.previewOptions,
+          spinCount: r.spinCount,
         })),
         hasMore,
       };
@@ -556,9 +579,10 @@ async function searchWheelsDirectUncached(rawQuery, { limit = 6, skip = 0 } = {}
 
   const hasMore = rawWheels.length > limit;
   const sliceWheels = rawWheels.slice(0, limit);
+  const feedWheels = await enrichWheelFeedRows(sliceWheels);
 
   return {
-    wheels: sliceWheels.map((r) => ({
+    wheels: feedWheels.map((r) => ({
       _id: String(r._id),
       id: String(r._id),
       docType: "wheel",
@@ -572,10 +596,17 @@ async function searchWheelsDirectUncached(rawQuery, { limit = 6, skip = 0 } = {}
       tags: r.tags || [],
       likeCount: r.likeCount || 0,
       commentCount: r.commentCount || 0,
+      quoteCount: r.quoteCount || 0,
+      shareCount: r.shareCount || 0,
+      communityId: r.communityId ? String(r.communityId) : null,
       isPublic: r.isPublic ?? true,
       createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : new Date().toISOString(),
-      segmentCount: Array.isArray(r.data) ? r.data.length : 0,
-      data: { length: Array.isArray(r.data) ? r.data.length : 0 },
+      wheelType: r.wheelType || "basic",
+      optionCount: r.optionCount,
+      imageOptionCount: r.imageOptionCount,
+      previewMode: r.previewMode,
+      previewOptions: r.previewOptions,
+      spinCount: r.spinCount,
     })),
     hasMore,
   };

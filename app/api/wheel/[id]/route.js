@@ -1,5 +1,7 @@
 import { connectMongoDB } from "@lib/mongodb";
 import Wheel from "@models/wheel";
+import TopicPage from "@models/topicpage";
+import Community from "@models/community";
 import { NextResponse } from "next/server";
 import { sessionUser } from "@utils/SessionData";
 import { validateQuizSegments, validateWheelTitle } from "@utils/Validator";
@@ -211,7 +213,38 @@ export async function GET(request, { params }) {
       return NextResponse.json({ error: "Wheel not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ wheel, list: wheel }, { status: 200 });
+    const [topicPage, community] = await Promise.all([
+      wheel.topicPageId
+        ? TopicPage.findById(wheel.topicPageId)
+            .select("type title slug cover relatedId")
+            .lean()
+        : null,
+      wheel.communityId
+        ? Community.findById(wheel.communityId).select("name slug").lean()
+        : null,
+    ]);
+    const responseWheel = {
+      ...wheel,
+      topicPageId: wheel.topicPageId ? String(wheel.topicPageId) : null,
+      communityId: wheel.communityId ? String(wheel.communityId) : null,
+      topicPage: topicPage
+        ? {
+            _id: String(topicPage._id),
+            type: topicPage.type || "",
+            title: topicPage.title || "",
+            slug: topicPage.slug || "",
+            cover: topicPage.cover || null,
+            relatedId: topicPage.relatedId ? String(topicPage.relatedId) : "",
+          }
+        : null,
+      communityName: community?.name || "",
+      communitySlug: community?.slug || "",
+    };
+
+    return NextResponse.json(
+      { wheel: responseWheel, list: responseWheel },
+      { status: 200 }
+    );
   } catch (e) {
     console.error("GET /api/wheel/[id] failed:", e);
     return NextResponse.json({ error: "Failed" }, { status: 500 });

@@ -15,7 +15,17 @@ import {
   List,
   X,
   Users,
+  Tv,
+  Gamepad2,
+  Film,
 } from "lucide-react";
+
+function getCommunityIcon(community) {
+  if (community?.slug === "anime") return Tv;
+  if (community?.slug === "gaming") return Gamepad2;
+  if (community?.slug === "movies") return Film;
+  return null;
+}
 
 export default function LeftSidebar({ isOpen, onClose }) {
   const pathname = usePathname();
@@ -148,6 +158,7 @@ export default function LeftSidebar({ isOpen, onClose }) {
                 {communities.map((community) => {
                   const href = `/c/${community.slug}`;
                   const active = isItemActive(href);
+                  const Icon = getCommunityIcon(community);
                   return (
                     <li key={community.id}>
                       <Link
@@ -160,7 +171,7 @@ export default function LeftSidebar({ isOpen, onClose }) {
                         }`}
                       >
                         <span className="w-5 h-5 rounded-md bg-primary/10 text-primary text-[11px] font-bold flex items-center justify-center shrink-0">
-                          {community.name.charAt(0).toUpperCase()}
+                          {Icon ? <Icon size={12} /> : community.name.charAt(0).toUpperCase()}
                         </span>
                         <span className="text-sm leading-none truncate">
                           {community.name}
@@ -329,6 +340,7 @@ export default function LeftSidebar({ isOpen, onClose }) {
                 {communities.map((community) => {
                   const href = `/c/${community.slug}`;
                   const active = isItemActive(href);
+                  const Icon = getCommunityIcon(community);
                   return (
                     <li key={community.id}>
                       <Link
@@ -341,7 +353,7 @@ export default function LeftSidebar({ isOpen, onClose }) {
                         }`}
                       >
                         <span className="w-5 h-5 rounded-md bg-primary/10 text-primary text-[11px] font-bold flex items-center justify-center shrink-0">
-                          {community.name.charAt(0).toUpperCase()}
+                          {Icon ? <Icon size={12} /> : community.name.charAt(0).toUpperCase()}
                         </span>
                         <span className="truncate">{community.name}</span>
                       </Link>

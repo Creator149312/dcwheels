@@ -13,6 +13,7 @@ import {
   getActivityTaxonomyUpdateSelection,
   resolveActivityTaxonomy,
 } from "@lib/activityTaxonomy";
+import { normalizeWheelResult } from "@lib/wheelResult";
 import {
   validatePollOptions,
   normalizePostEntities,
@@ -20,7 +21,7 @@ import {
 } from "@lib/postValidation";
 
 const POST_API_PROJECTION =
-  "userId content hasTruncation authorName authorHandle authorImage title image imageVariants images ogMeta quotedPost quotedContent contentRef entities topicPageId communityId hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount quoteCount shareCount tags sourceUrl expiresAt";
+  "userId content wheelResult hasTruncation authorName authorHandle authorImage title image imageVariants images ogMeta quotedPost quotedContent contentRef entities topicPageId communityId hasPoll pollOptions isPublic isDeleted shadowBanned indexed createdAt updatedAt likeCount commentCount quoteCount shareCount tags sourceUrl expiresAt";
 
 function getPostImageUrls(post) {
   const images = Array.isArray(post.images) && post.images.length > 0
@@ -116,6 +117,7 @@ export async function PATCH(req, { params }) {
       imageVariants,
       images,
       contentRef,
+      wheelResult: wheelResultInput,
       entities,
       topicPageId,
       communityId,
@@ -129,7 +131,7 @@ export async function PATCH(req, { params }) {
 
     const post = await Post.findById(id)
       .setOptions({ includeExpired: true })
-      .select("userId authorName isDeleted isPublic shadowBanned tags topicPageId communityId hasPoll image imageVariants images pollOptions contentRef entities");
+      .select("userId authorName isDeleted isPublic shadowBanned tags topicPageId communityId hasPoll image imageVariants images pollOptions contentRef entities wheelResult");
 
     if (!post) {
       return NextResponse.json({ message: "Post not found" }, { status: 404 });
@@ -146,6 +148,15 @@ export async function PATCH(req, { params }) {
       return NextResponse.json({ message: "Forbidden" }, { status: 403 });
     }
 
+    const wheelResultValidation = normalizeWheelResult(
+      wheelResultInput === undefined ? post.wheelResult : wheelResultInput,
+      contentRef === undefined ? post.contentRef : contentRef
+    );
+    if (wheelResultValidation.error) {
+      return NextResponse.json({ message: wheelResultValidation.error }, { status: 400 });
+    }
+    const nextWheelResult = wheelResultValidation.value;
+
     const taxonomySelection = getActivityTaxonomyUpdateSelection(body, post);
     const taxonomy = taxonomySelection.skipResolve
       ? { topicPageId: post.topicPageId, communityId: post.communityId }
@@ -157,7 +168,7 @@ export async function PATCH(req, { params }) {
     // Validate content
     if (content !== undefined) {
       const trimmedContent = content.trim();
-      if (!trimmedContent) {
+      if (!trimmedContent && !nextWheelResult) {
         return NextResponse.json({ message: "Post content cannot be empty" }, { status: 400 });
       }
       if (trimmedContent.length > 600) {
@@ -171,6 +182,8 @@ export async function PATCH(req, { params }) {
       : [];
     const fieldsToValidate = [
       content,
+      nextWheelResult?.resultLabel,
+      nextWheelResult?.wheelTitle,
       ...pollTextsToCheck,
     ].filter(Boolean);
 
@@ -230,6 +243,7 @@ export async function PATCH(req, { params }) {
 
     // Apply updates directly onto the Mongoose document so pre/post-save hooks run
     if (content !== undefined) post.content = content.trim();
+    if (wheelResultInput !== undefined) post.wheelResult = nextWheelResult;
     if (images !== undefined || image !== undefined) {
       const primaryImage = normalizedImages[0] || null;
       post.images = normalizedImages;

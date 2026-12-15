@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
 import { Smile } from "lucide-react";
+import { MAX_COMMENT_LENGTH } from "@lib/commentText";
 
 export default function CommentForm({
   onSubmit,
@@ -42,7 +43,7 @@ export default function CommentForm({
     <form onSubmit={handleSubmit} className="mb-2 group">
       <div className="flex gap-2.5 items-start">
         {/* User avatar */}
-        <div className="flex-shrink-0 w-7 h-7 md:w-8 md:h-8 rounded-full bg-muted border border-border/40 overflow-hidden">
+        <div className="flex-shrink-0 h-9 w-9 rounded-full bg-muted border border-border/40 overflow-hidden">
           {isLoggedIn && (currentUser?.image || currentUser?.avatar) ? (
             <img 
               src={currentUser.image || currentUser.avatar} 
@@ -63,6 +64,7 @@ export default function CommentForm({
               rows={focused ? 2 : 1}
               placeholder={isLoggedIn ? placeholder : "Add a comment..."}
               value={text}
+              maxLength={MAX_COMMENT_LENGTH}
               onChange={(e) => {
                 setText(e.target.value);
                 // Simple auto-resize
@@ -81,7 +83,7 @@ export default function CommentForm({
               autoFocus={autoFocus}
               disabled={loading}
               className={`
-                w-full resize-none bg-transparent py-0.5 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none outline-none
+                w-full resize-none bg-transparent py-0.5 text-base text-foreground placeholder:text-muted-foreground/50 focus:outline-none outline-none
                 border-b ${focused ? 'border-primary border-b-2' : 'border-border/40'}
                 transition-all duration-200
               `}
@@ -97,16 +99,16 @@ export default function CommentForm({
                     setText("");
                     setFocused(false);
                   }}
-                  className="px-3 py-1 rounded-full text-xs font-bold text-foreground hover:bg-muted/80 transition-colors"
+                  className="px-3 py-1 rounded-full text-[13px] font-bold text-foreground hover:bg-muted/80 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={!text.trim() || loading}
+                  disabled={!text.trim() || text.length > MAX_COMMENT_LENGTH || loading}
                   className={`
-                    px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold transition-all
-                    ${!text.trim() || loading 
+                    px-3 py-1.5 rounded-full text-[13px] sm:text-sm font-bold transition-all
+                    ${!text.trim() || text.length > MAX_COMMENT_LENGTH || loading
                       ? "bg-muted text-muted-foreground/50 cursor-not-allowed" 
                       : "bg-[#3ea6ff] hover:bg-[#65b8ff] text-black"}
                   `}
@@ -114,6 +116,9 @@ export default function CommentForm({
                   {loading ? "Posting..." : submitLabel}
                 </button>
               </div>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {text.length}/{MAX_COMMENT_LENGTH}
+              </span>
             </div>
           )}
         </div>

@@ -60,7 +60,7 @@ const ListCarouselItem = memo(function ListCarouselItem({
 
   const CardContent = (
     <div className="w-[142px] sm:w-[160px] flex-shrink-0 snap-start select-none">
-      <div className="aspect-[2/3] bg-muted border border-border/50 rounded-xl overflow-hidden transition-all duration-200 group relative shadow-2xs">
+      <div className="aspect-[2/3] overflow-hidden rounded-xl transition-all duration-200 group relative">
         {image ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -68,7 +68,7 @@ const ListCarouselItem = memo(function ListCarouselItem({
             alt={title}
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+            className="w-full h-full rounded-xl bg-[#1C1C21] ring-1 ring-inset ring-white/10 object-cover object-[50%_20%] group-hover:scale-105 transition-transform duration-300"
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center p-3">
@@ -167,7 +167,7 @@ function ListShelf({ list, currentCommunityId = null }) {
                 <ChevronRight size={14} className="text-muted-foreground/50 shrink-0 -mx-0.5" />
                 <Link
                   href={`/c/${list.community.slug}`}
-                  className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/15 transition truncate max-w-[140px] sm:max-w-[180px]"
+                  className="inline-flex items-center gap-1 rounded-full bg-muted/50 border border-border/70 px-2 py-0.5 text-[13px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition truncate max-w-[140px] sm:max-w-[180px]"
                   title={`In ${list.community.name}`}
                 >
                   <Users size={12} className="shrink-0" />
@@ -194,18 +194,18 @@ function ListShelf({ list, currentCommunityId = null }) {
             {list.name || list.title || "Untitled List"}
           </h3>
           {list.format === "tiered" && (
-            <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded-full">
+            <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider bg-muted/50 text-muted-foreground border border-border px-2 py-0.5 rounded-full">
               Tier List
             </span>
           )}
           {list.format === "ranked" && (
-            <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20 px-2 py-0.5 rounded-full">
+            <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider bg-muted/50 text-muted-foreground border border-border px-2 py-0.5 rounded-full">
               Ranked
             </span>
           )}
         </Link>
         {list.description && (
-          <p className="mt-1 text-[14px] text-muted-foreground line-clamp-2 leading-[1.45]">
+          <p className="mt-1 text-[15px] text-muted-foreground line-clamp-2 leading-[1.4]">
             {list.description}
           </p>
         )}
@@ -325,7 +325,7 @@ function ListShelf({ list, currentCommunityId = null }) {
         <Link
           href={list.format === "tiered" ? `${listUrl}?view=tiered&mode=remix` : `${listUrl}?mode=content`}
           onClick={(e) => e.stopPropagation()}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 hover:bg-primary/15 text-primary border border-primary/20 text-xs font-bold transition-colors active:scale-95 shrink-0"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 hover:bg-primary/15 text-primary border border-primary/20 text-[13px] font-bold transition-colors active:scale-95 shrink-0"
           title={list.format === "tiered" ? "Rank this list in your own tier board" : "Quick Pick from this list"}
         >
           {list.format === "tiered" ? <Trophy size={13} /> : <Zap size={13} />}

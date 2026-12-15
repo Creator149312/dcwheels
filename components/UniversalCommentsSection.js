@@ -188,7 +188,7 @@ export default function UniversalCommentsSection({
           }}
           className="md:hidden flex items-center gap-3 px-4 py-2 cursor-pointer active:bg-muted/50 transition-colors"
         >
-          <div className="flex-shrink-0 w-7 h-7 rounded-full bg-muted border border-border/40 overflow-hidden">
+          <div className="flex-shrink-0 h-9 w-9 rounded-full bg-muted border border-border/40 overflow-hidden">
             {session?.user?.image ? (
               <img src={session.user.image} alt="" className="w-full h-full object-cover" />
             ) : (
@@ -197,7 +197,7 @@ export default function UniversalCommentsSection({
                </div>
             )}
           </div>
-          <div className="flex-1 bg-muted/30 rounded-full px-4 py-1.5 border border-border/40 text-muted-foreground text-sm">
+          <div className="flex-1 bg-muted/30 rounded-full px-4 py-1.5 border border-border/40 text-muted-foreground text-[15px]">
             {localCount > 0 ? `View all ${localCount} comments...` : "Add a comment..."}
           </div>
         </div>

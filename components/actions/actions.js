@@ -647,6 +647,7 @@ export async function getUnifiedTagFeed(
           likeCount: 1,
           commentCount: 1,
           contentRef: 1,
+          wheelResult: 1,
           sourceUrl: 1,
           expiresAt: 1,
         },
@@ -753,6 +754,7 @@ export async function getUnifiedTagFeed(
           commentCount: doc.commentCount || 0,
           image: doc.image || null,
           contentRef: doc.contentRef || null,
+          wheelResult: doc.wheelResult || null,
         };
       }
 

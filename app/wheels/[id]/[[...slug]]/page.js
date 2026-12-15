@@ -13,6 +13,8 @@ import { getWheelUrl, parseWheelSlugId } from "@utils/UrlHandler";
 import { connectMongoDB } from "@/lib/mongodb";
 import { isWheelAdEligible } from "@/lib/adEligibility";
 import Wheel from "@models/wheel";
+import TopicPage from "@models/topicpage";
+import Community from "@models/community";
 import WheelAnalytics from "@models/wheelAnalytics";
 import ViewTracker from "@components/ViewTracker";
 import {
@@ -31,7 +33,7 @@ const AdsUnit = dynamic(() => import("@components/ads/AdsUnit"), {
 export const revalidate = 604800; // 7 days
 
 const WHEEL_PAGE_PROJECTION =
-  "title description content data wheelData wheelPreview tags relatedTopics slug indexed isPublic userId createdBy createdAt updatedAt authorHandle authorName authorProfileImage likeCount commentCount forkedFrom diffRatio";
+  "title description content data wheelData wheelPreview tags relatedTopics slug indexed isPublic userId createdBy createdAt updatedAt authorHandle authorName authorProfileImage likeCount commentCount forkedFrom diffRatio topicPageId communityId";
 
 /**
  * React.cache() dedupes the identifier lookup between generateMetadata and the body.
@@ -66,6 +68,17 @@ const getCachedPageDataByIdentifier = cache(async (identifier) => {
 
   if (!wheel) return null;
 
+  const [topicPage, community] = await Promise.all([
+    wheel.topicPageId
+      ? TopicPage.findById(wheel.topicPageId)
+          .select("type title slug cover relatedId")
+          .lean()
+      : null,
+    wheel.communityId
+      ? Community.findById(wheel.communityId).select("name slug").lean()
+      : null,
+  ]);
+
   let forkedFrom = null;
   if (wheel.forkedFrom?.wheelId) {
     const sourceWheel = await Wheel.findOne({
@@ -93,6 +106,18 @@ const getCachedPageDataByIdentifier = cache(async (identifier) => {
     wheel: {
       ...wheel,
       _id: wheel._id.toString(),
+      topicPage: topicPage
+        ? {
+            _id: String(topicPage._id),
+            type: topicPage.type || "",
+            title: topicPage.title || "",
+            slug: topicPage.slug || "",
+            cover: topicPage.cover || null,
+            relatedId: topicPage.relatedId ? String(topicPage.relatedId) : "",
+          }
+        : null,
+      communityName: community?.name || "",
+      communitySlug: community?.slug || "",
       forkedFrom,
     },
     isUserWheel: !wheel.indexed,
@@ -273,6 +298,11 @@ export default async function UnifiedWheelPage({ params }) {
             wheelTitle={pageData.wheel.title}
             wheelPreview={pageData.wheel.wheelPreview}
             wheelSlug={pageData.wheel.slug || urlSlugSuffix}
+            wheelTopicPage={pageData.wheel.topicPage}
+            wheelCommunityId={pageData.wheel.communityId ? String(pageData.wheel.communityId) : null}
+            wheelCommunityName={pageData.wheel.communityName}
+            wheelCommunitySlug={pageData.wheel.communitySlug}
+            wheelIsPublic={pageData.wheel.isPublic !== false}
             relatedWheelsSlot={<SidebarDiscovery initialTopics={sidebarTopics} isTrending={false} />}
             wheelId={wheelIdStr}
           />

@@ -4,6 +4,8 @@ import { timeAgo } from "./helpers";
 import CommentForm from "./CommentForm";
 import RepliesList from "./RepliesList";
 import ReportButton from "@components/ReportButton";
+import ReactionButton from "@components/ReactionButton";
+import { prependReplyMention } from "@lib/commentText";
 import { MoreHorizontal, Flag, Pencil, Trash2 } from "lucide-react";
 import {
   DropdownMenu,
@@ -37,6 +39,7 @@ export default function CommentItem({
   const [isEditing, setIsEditing] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const replyCount = comment.replyCount ?? comment.replies?.length ?? 0;
+  const showReplyThreadLine = comment.parentCommentId == null && replyCount > 0;
 
   const handleToggleReplies = async () => {
     if (!expanded && !comment.repliesLoaded && replyCount > 0) {
@@ -47,28 +50,31 @@ export default function CommentItem({
 
   return (
     <div className="group animate-in fade-in slide-in-from-bottom-1 duration-300 py-2.5 first:pt-0 last:border-0 border-b border-border/10">
-      <div className="flex items-start gap-2.5">
-        {/* Avatar */}
-        <div className="h-7 w-7 md:h-8 md:w-8 flex-shrink-0 rounded-full bg-muted border border-border/40 flex items-center justify-center text-xs font-black text-foreground/80 overflow-hidden">
-          {comment.userId?.image || comment.userId?.avatar ? (
-            <img 
-              src={comment.userId.image || comment.userId.avatar} 
-              alt={username} 
-              className="w-full h-full object-cover" 
-            />
-          ) : (
-            initials
+      <div className="grid grid-cols-[36px_minmax(0,1fr)] items-stretch gap-x-2.5">
+        <div className="flex flex-col items-center">
+          <div className="h-9 w-9 flex-shrink-0 rounded-full bg-muted border border-border/40 flex items-center justify-center text-xs font-black text-foreground/80 overflow-hidden">
+            {comment.userId?.image || comment.userId?.avatar ? (
+              <img
+                src={comment.userId.image || comment.userId.avatar}
+                alt={username}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              initials
+            )}
+          </div>
+          {showReplyThreadLine && (
+            <span aria-hidden="true" className="mt-1 w-px flex-1 bg-border/50" />
           )}
         </div>
 
-        {/* Content */}
-        <div className="flex-1 min-w-0">
+        <div className="min-w-0">
           <div className="flex items-center justify-between h-5">
             <div className="flex items-center gap-1.5">
-              <span className="font-bold text-xs md:text-sm text-foreground">
+              <span className="text-[15px] font-semibold leading-[1.33] text-foreground">
                 {username}
               </span>
-              <span className="text-xs text-muted-foreground/50">
+              <span className="text-xs text-muted-foreground/60">
                 {timeAgo(comment.createdAt)}
               </span>
             </div>
@@ -134,16 +140,16 @@ export default function CommentItem({
               />
             </div>
           ) : (
-            <div className={`mt-0.5 text-sm leading-relaxed break-words ${isDeleted ? "italic text-muted-foreground" : "text-foreground"}`}>
+            <div className={`mt-0.5 break-words text-[15px] font-normal leading-[1.4] ${isDeleted ? "italic text-muted-foreground" : "text-foreground"}`}>
               {isDeleted ? "[Deleted]" : comment.text}
             </div>
           )}
 
           <div className="flex gap-4 mt-2 items-center">
             {/* Reply action */}
-            {comment.parentCommentId == null && !isDeleted && (
+            {!isDeleted && (
               <button
-                className="text-xs font-bold text-muted-foreground/80 hover:text-primary transition-colors"
+                className="inline-flex min-h-10 items-center px-2 -ml-2 text-[13px] font-bold text-muted-foreground/80 hover:text-primary transition-colors"
                 onClick={() => setIsReplying(!isReplying)}
               >
                 Reply
@@ -159,6 +165,7 @@ export default function CommentItem({
                 openLoginPrompt={openLoginPrompt}
                 placeholder="Write a reply..."
                 submitLabel="Reply"
+                initialValue={prependReplyMention("", username)}
                 autoFocus={true}
                 onSubmit={(text, reset) => {
                   onReply(comment._id, text);
@@ -169,10 +176,24 @@ export default function CommentItem({
             </div>
           )}
 
+          {!isDeleted && (
+            <div className="mt-1 -ml-2">
+              <ReactionButton
+                entityType="comment"
+                entityId={comment._id}
+                initialCount={comment.likesCount || 0}
+                reactedByCurrentUser={comment.likedByCurrentUser}
+                isLoggedIn={isLoggedIn}
+                openLoginPrompt={openLoginPrompt}
+                variant="flat"
+              />
+            </div>
+          )}
+
           {replyCount > 0 && comment.parentCommentId == null && (
             <button
               onClick={handleToggleReplies}
-              className="mt-2.5 flex items-center gap-1.5 text-xs font-bold text-primary hover:bg-primary/5 px-2 py-0.5 -ml-1 rounded-full transition-colors w-fit"
+              className="mt-2.5 flex min-h-10 items-center gap-1.5 text-[13px] font-bold text-primary hover:bg-primary/5 px-2 -ml-1 rounded-full transition-colors w-fit"
             >
               <ChevronIcon open={expanded} />
               {replyCount} {replyCount === 1 ? "Reply" : "Replies"}
@@ -180,7 +201,7 @@ export default function CommentItem({
           )}
 
           {expanded && comment.replies?.length > 0 && (
-            <div className="mt-2 border-l border-border/40 pl-4">
+            <div className="mt-2">
               <RepliesList
                 replies={comment.replies}
                 currentUser={currentUser}

@@ -19,11 +19,14 @@ import { compressImage } from "@utils/imageCompression";
 import { MAX_POST_IMAGES } from "@lib/postValidation";
 import AboutTopicPicker from "@components/AboutTopicPicker";
 import CharProgressRing from "@components/CharProgressRing";
+import WheelResultCard from "@components/WheelResultCard";
 
 export default function InlineQuickComposer({
   mode = "inline", // "inline" | "modal"
   defaultTag = "",
   contentRef = null,
+  initialEntities = [],
+  wheelResult: initialWheelResult = null,
   communityId = undefined,
   communityName = "",
   communitySlug = "",
@@ -37,6 +40,8 @@ export default function InlineQuickComposer({
 }) {
   const router = useRouter();
   const { data: session } = useSession();
+  const [loadedContentRef, setLoadedContentRef] = useState(null);
+  const resolvedContentRef = postId ? loadedContentRef || contentRef : contentRef;
 
   const draftKey = useMemo(
     () =>
@@ -58,14 +63,19 @@ export default function InlineQuickComposer({
   });
   const [error, setError] = useState("");
   const isSourceAttachmentRef =
-    contentRef?.type === "list" || contentRef?.type === "wheel";
+    resolvedContentRef?.type === "list" || resolvedContentRef?.type === "wheel";
 
   const [selectedCommunityId, setSelectedCommunityId] = useState(
     communityId || undefined
   );
   const [selectedEntities, setSelectedEntities] = useState(() =>
-    contentRef && !isSourceAttachmentRef ? [contentRef] : []
+    initialEntities.length
+      ? initialEntities
+      : contentRef && !isSourceAttachmentRef
+        ? [contentRef]
+        : []
   );
+  const [wheelResult, setWheelResult] = useState(initialWheelResult);
   const [isPublic, setIsPublic] = useState(true);
   const [wasOriginallyPublic, setWasOriginallyPublic] = useState(false);
   const [isLoadingEdit, setIsLoadingEdit] = useState(Boolean(postId));
@@ -215,6 +225,8 @@ export default function InlineQuickComposer({
         if (cancelled) return;
 
         setText(post.content || "");
+        setLoadedContentRef(post.contentRef || null);
+        setWheelResult(post.wheelResult || null);
         setSelectedCommunityId(
           post.topicPageId ? undefined : post.communityId ? String(post.communityId) : undefined
         );
@@ -456,7 +468,8 @@ export default function InlineQuickComposer({
     if (isLoadingEdit || editLoadError || isSubmitting) return;
 
     const trimmed = text.trim();
-    if (!trimmed) {
+    const hasWheelResult = Boolean(wheelResult?.resultLabel);
+    if (!trimmed && !hasWheelResult) {
       setError("Write something to post.");
       return;
     }
@@ -501,12 +514,13 @@ export default function InlineQuickComposer({
     const snapshotPollOptions = hasPoll
       ? pollOptions.filter((o) => o.text?.trim()).map((o) => ({ ...o }))
       : [];
+    const snapshotWheelResult = wheelResult;
     const snapshotPollPromises = { ...pollUploadPromisesRef.current };
     const snapshotEntities = [...selectedEntities];
     const snapshotCommunityId = selectedCommunityId;
     const activeRef = isSourceAttachmentRef
-      ? contentRef
-      : snapshotEntities[0] || contentRef || null;
+      ? resolvedContentRef
+      : snapshotEntities[0] || resolvedContentRef || null;
     const quotedPostId = quotedPost
       ? String(quotedPost._id || quotedPost.id || quotedPost.postId)
       : undefined;
@@ -529,6 +543,7 @@ export default function InlineQuickComposer({
             id: tempId,
             isOptimistic: true,
             content: trimmed,
+            wheelResult: snapshotWheelResult,
             images: snapshotPostImages.map(({ image, imageVariants }) => ({
               image,
               imageVariants: imageVariants || null,
@@ -615,6 +630,7 @@ export default function InlineQuickComposer({
 
       const payload = {
         content: trimmed,
+        wheelResult: snapshotWheelResult,
         images: finalPostImages,
         image: primaryImage?.image || null,
         imageVariants: primaryImage?.imageVariants || null,
@@ -654,6 +670,7 @@ export default function InlineQuickComposer({
           _id: String(postId),
           id: String(postId),
           content: trimmed,
+          wheelResult: snapshotWheelResult,
           images: finalPostImages,
           image: primaryImage?.image || null,
           imageVariants: primaryImage?.imageVariants || null,
@@ -687,6 +704,8 @@ export default function InlineQuickComposer({
               realPost: {
                 _id: id,
                 id: id,
+                content: trimmed,
+                wheelResult: snapshotWheelResult,
                 images: finalPostImages,
                 image: primaryImage?.image || null,
                 imageVariants: primaryImage?.imageVariants || null,
@@ -751,7 +770,7 @@ export default function InlineQuickComposer({
       )}
 
       {/* Main 2-Column Threads Rail (Avatar + Vertical Line | Content) */}
-      <div className={`flex gap-3 ${mode === "modal" ? "flex-1 overflow-y-auto overscroll-contain pr-0.5" : ""}`}>
+      <div className={`flex gap-3 ${mode === "modal" ? "flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pr-0.5" : ""}`}>
         {/* Left Avatar Rail */}
         <div className="flex flex-col items-center shrink-0 pt-0.5">
           {session?.user?.image ? (
@@ -771,22 +790,21 @@ export default function InlineQuickComposer({
         {/* Right Composer Column */}
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Single-line Username + Inline Topic Picker */}
-          <div className="flex items-start justify-between gap-2 mb-1">
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0 flex-1">
-              <span className="text-sm font-bold text-foreground truncate max-w-[160px]">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+              <span className="text-sm font-bold text-foreground truncate shrink-0 max-w-[140px] sm:max-w-[180px]">
                 {session?.user?.name || "New Post"}
               </span>
 
-              <div className="min-w-0 flex-1 basis-auto">
+              <div className="min-w-0 flex-1">
                 <AboutTopicPicker
                   compact
                   threadsInline
-                  inlineDropdown={mode === "modal"}
                   entities={selectedEntities}
                   onEntitiesChange={setSelectedEntities}
                   communityId={selectedCommunityId}
                   onCommunityChange={setSelectedCommunityId}
-                  locked={Boolean(contentRef?.externalId) && !isSourceAttachmentRef}
+                  locked={Boolean(resolvedContentRef?.externalId) && !isSourceAttachmentRef}
                   disabled={false}
                 />
               </div>
@@ -816,22 +834,22 @@ export default function InlineQuickComposer({
               onKeyDown={(e) => {
                 if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                   e.preventDefault();
-                  if (!isImageBusy && text.trim()) {
+                    if (!isImageBusy && (text.trim() || wheelResult?.resultLabel)) {
                     handleSubmit();
                   }
                 }
               }}
-              placeholder={hasPoll ? "What's the matchup or question?" : "What's new? Ask a question or start a VS..."}
+              placeholder={
+                hasPoll
+                  ? "What's the matchup or question?"
+                  : wheelResult
+                    ? "W or L spin? Add your take..."
+                    : "What's new? Ask a question or start a VS..."
+              }
               rows={mode === "modal" ? 3 : 2}
               maxLength={600}
               className="w-full bg-transparent resize-none border-none outline-none text-sm sm:text-[15px] font-normal text-foreground placeholder:text-muted-foreground/60 leading-relaxed"
             />
-            {!hasPoll && postImages.length === 0 && text.trim().length < 15 && (
-              <p className="text-[11px] text-muted-foreground">
-                Add a little more detail, an image, or a poll to qualify for discovery feeds.
-              </p>
-            )}
-
         {postImages.length > 0 && (
           <div className="mt-2">
             <div className="flex items-center justify-between mb-1.5">
@@ -872,17 +890,25 @@ export default function InlineQuickComposer({
         )}
 
         {/* Subtle Source Attribution for List / Wheel attachments (mirrors PostCard) */}
-        {isSourceAttachmentRef && contentRef?.title && (
+        {isSourceAttachmentRef && resolvedContentRef?.title && !wheelResult && (
           <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground pt-0.5 max-w-full">
-            {contentRef.type === "list" ? (
+            {resolvedContentRef.type === "list" ? (
               <Layers size={13} className="shrink-0 text-primary/80" />
             ) : (
               <Disc3 size={13} className="shrink-0 text-primary/80" />
             )}
             <span className="truncate">
-              From {contentRef.type}: <span className="text-foreground/90">{contentRef.title}</span>
+              From {resolvedContentRef.type}: <span className="text-foreground/90">{resolvedContentRef.title}</span>
             </span>
           </div>
+        )}
+
+        {wheelResult && (
+          <WheelResultCard
+            wheelResult={wheelResult}
+            contentRef={resolvedContentRef}
+            preview
+          />
         )}
 
         {/* 2-Card VS Poll / 4-Card Quadrant Mode */}
@@ -1119,7 +1145,13 @@ export default function InlineQuickComposer({
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={isImageBusy || !text.trim() || isSubmitting || isLoadingEdit || Boolean(editLoadError)}
+            disabled={
+              isImageBusy ||
+              (!text.trim() && !wheelResult?.resultLabel) ||
+              isSubmitting ||
+              isLoadingEdit ||
+              Boolean(editLoadError)
+            }
             className="px-4 py-1.5 rounded-full bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 shadow-xs active:scale-95"
           >
             {isSubmitting && <Loader2 size={13} className="animate-spin" />}

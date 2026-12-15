@@ -11,6 +11,7 @@ import { sessionUser } from "@utils/SessionData";
 import { shadowBanUser } from "@lib/shadowBan";
 import { validateContentSafety } from "@lib/contentSafety";
 import { resolveActivityTaxonomy } from "@lib/activityTaxonomy";
+import { normalizeWheelResult } from "@lib/wheelResult";
 import { checkRateLimit, getIpFromRequest, rateLimitResponse } from "@lib/rateLimit";
 import {
   validatePollOptions,
@@ -52,6 +53,7 @@ export async function POST(req) {
       imageVariants = null,
       images,
       contentRef = null,
+      wheelResult: wheelResultInput = null,
       entities = null,
       topicPageId,
       communityId,
@@ -70,6 +72,12 @@ export async function POST(req) {
     const normalizedImages = imageValidation.images;
     const primaryImage = normalizedImages[0] || null;
 
+    const wheelResultValidation = normalizeWheelResult(wheelResultInput, contentRef);
+    if (wheelResultValidation.error) {
+      return NextResponse.json({ message: wheelResultValidation.error }, { status: 400 });
+    }
+    const wheelResult = wheelResultValidation.value;
+
     const taxonomy = await resolveActivityTaxonomy({ topicPageId, communityId });
     if (taxonomy.error) {
       return NextResponse.json({ message: taxonomy.error }, { status: 400 });
@@ -79,7 +87,7 @@ export async function POST(req) {
     // We treat the content as the master text, similar to Facebook/Threads.
     const masterText = content.trim();
     
-    if (!masterText) {
+    if (!masterText && !wheelResult) {
       return NextResponse.json({ message: "Post content is required" }, { status: 400 });
     }
 
@@ -93,6 +101,8 @@ export async function POST(req) {
       : [];
     const safetyCheck = validateContentSafety([
       masterText,
+      wheelResult?.resultLabel || "",
+      wheelResult?.wheelTitle || "",
       ...pollTexts,
     ]);
     if (!safetyCheck.isSafe) {
@@ -140,6 +150,46 @@ export async function POST(req) {
       finalContentRef = finalEntities[0];
     } else if (finalContentRef && finalEntities.length === 0) {
       finalEntities = [finalContentRef];
+    }
+
+    if (wheelResult && finalContentRef?.type === "wheel") {
+      const wheelIdentifier = String(
+        finalContentRef.externalId || finalContentRef.id || finalContentRef.slug || ""
+      ).trim();
+      const wheelFilter = mongoose.Types.ObjectId.isValid(wheelIdentifier)
+        ? { _id: wheelIdentifier }
+        : { slug: wheelIdentifier };
+      const sourceWheel = wheelIdentifier
+        ? await Wheel.findOne({
+            ...wheelFilter,
+            isDeleted: { $ne: true },
+            isPublic: { $ne: false },
+          })
+            .select("_id title slug wheelPreview")
+            .lean()
+        : null;
+
+      if (!sourceWheel) {
+        return NextResponse.json(
+          { message: "The linked wheel is unavailable for sharing." },
+          { status: 400 }
+        );
+      }
+
+      finalContentRef = {
+        ...finalContentRef,
+        type: "wheel",
+        externalId: String(sourceWheel._id),
+        slug: sourceWheel.slug || "",
+        title: sourceWheel.title || finalContentRef.title || "",
+        image: sourceWheel.wheelPreview || finalContentRef.image || null,
+      };
+      finalEntities = finalEntities.map((entity) =>
+        entity.type === "wheel" &&
+        String(entity.externalId || entity.id || "") === wheelIdentifier
+          ? finalContentRef
+          : entity
+      );
     }
 
     let quotedContent = null;
@@ -230,6 +280,7 @@ export async function POST(req) {
       authorName: user.name || "Someone",
       authorHandle: user.username || null,
       content: masterText,
+      wheelResult,
       image: primaryImage?.image || null,
       imageVariants: primaryImage?.imageVariants || null,
       images: normalizedImages,
@@ -355,6 +406,7 @@ export async function POST(req) {
       id: String(post._id),
       communityId: post.communityId ? String(post.communityId) : null,
       topicPageId: post.topicPageId ? String(post.topicPageId) : null,
+      wheelResult: post.wheelResult || null,
       pollOptions: post.pollOptions.map((option) => ({
         _id: String(option._id),
         text: option.text,

@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { connectMongoDB } from "@/lib/mongodb";
 import Comment from "@models/comment";
+import Reaction from "@models/reaction";
 import User from "@models/user";
 import Post from "@models/post";
 import Wheel from "@models/wheel";
@@ -11,6 +12,7 @@ import { sessionUserId } from "@/utils/SessionData";
 import { checkRateLimit, getIpFromRequest, rateLimitResponse } from "@lib/rateLimit";
 import { syncListIndexedState } from "@/lib/listIndexGate";
 import { refreshEntityHotScore } from "@lib/hotScore";
+import { validateCommentText } from "@lib/commentText";
 
 // ✅ Edit a comment
 export async function PATCH(req, { params }) {
@@ -23,8 +25,9 @@ export async function PATCH(req, { params }) {
 
     const { id } = params;
     const { text } = await req.json();
-    if (!text) {
-      return NextResponse.json({ error: "Text is required" }, { status: 400 });
+    const textValidation = validateCommentText(text);
+    if (textValidation.error) {
+      return NextResponse.json({ error: textValidation.error }, { status: 400 });
     }
 
     const userId = await sessionUserId();
@@ -45,7 +48,7 @@ export async function PATCH(req, { params }) {
       return NextResponse.json({ error: "Deleted comments cannot be edited" }, { status: 410 });
     }
 
-    comment.text = text;
+    comment.text = textValidation.text;
     await comment.save();
     const populated = await comment.populate("userId", "name avatar");
 
@@ -118,6 +121,10 @@ export async function DELETE(req, { params }) {
       Boolean(await Comment.exists({ parentCommentId: deletedComment._id }));
 
     if (!hasReplies) {
+      await Reaction.deleteMany({
+        entityType: "comment",
+        entityId: deletedComment._id,
+      });
       await Comment.deleteOne({ _id: deletedComment._id, isDeleted: true });
 
       if (deletedComment.parentCommentId) {

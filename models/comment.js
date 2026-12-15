@@ -25,7 +25,7 @@ const CommentSchema = new Schema(
     },
 
     // The actual comment text
-    text: { type: String, required: true },
+    text: { type: String, required: true, trim: true, maxlength: 400 },
 
     // Optional: for threaded replies
     parentCommentId: {
@@ -35,18 +35,16 @@ const CommentSchema = new Schema(
     },
 
     replyCount: { type: Number, default: 0, min: 0 },
+    likesCount: { type: Number, default: 0, min: 0 },
     isDeleted: { type: Boolean, default: false, index: true },
   },
   { timestamps: true }
 );
 
-// Single index covers:
-//   1) Top-level comment listings: { entityType, entityId, parentCommentId: null, createdAt }
-//   2) Reply lookups by parent:    { parentCommentId: <id>, createdAt }
-//   3) Entity-level reverse-chronological feed
-// Replaces the previous separate { entityType, entityId, createdAt } and
-// { parentCommentId } indexes with one compound that serves both paths.
+// Supports chronological top-level listings and reply lookups.
 CommentSchema.index({ entityType: 1, entityId: 1, parentCommentId: 1, createdAt: -1 });
+// Supports author comment history.
+CommentSchema.index({ userId: 1, createdAt: -1 });
 
 const Comment =
   models.Comment || mongoose.model("Comment", CommentSchema);

@@ -2,12 +2,9 @@
 
 import { useState } from "react";
 import dynamic from "next/dynamic";
-import { useSession } from "next-auth/react";
-import { useLoginPrompt } from "@app/LoginPromptProvider";
 import { trackAffinity } from "@utils/affinity";
 import toast from "react-hot-toast";
-import Link from "next/link";
-import { Share2, Sparkles } from "lucide-react";
+import { Share2 } from "lucide-react";
 
 // Lazy-load share modal on click to keep initial bundle light
 const DilemmaShareModal = dynamic(() => import("./DilemmaShareModal"), { ssr: false });
@@ -15,20 +12,13 @@ const DilemmaShareModal = dynamic(() => import("./DilemmaShareModal"), { ssr: fa
 /**
  * DilemmaViewer — displays a post's poll options as clickable dilemma cards
  *
- * Hybrid voting flow:
- * - Anonymous user clicks → bars reveal immediately (optimistic +1), signup nudge appears
- * - Logged-in user clicks → API call, vote persisted
+ * Voting updates optimistically and rolls back if the API request fails.
  */
-export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVotedOptionId = null }) {
-  const { data: session } = useSession();
-  const openLoginPrompt = useLoginPrompt();
-
+export default function DilemmaViewer({ post, postId, onDefendPick, initialVotedOptionId = null }) {
   const [voted, setVoted] = useState(() => !!initialVotedOptionId || !!post?.userVotedOptionId);
   const [selectedOptionId, setSelectedOptionId] = useState(() => initialVotedOptionId || post?.userVotedOptionId || null);
   const [loading, setLoading] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
-  // optionId picked by an anonymous user — triggers optimistic reveal
-  const [optimisticPick, setOptimisticPick] = useState(null);
   const [voteCounts, setVoteCounts] = useState(
     Object.fromEntries(
       post.pollOptions?.map((o, idx) => [String(o._id ?? idx), o.voteCount || 0]) || []
@@ -39,16 +29,10 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
     return null;
   }
 
-  // For display, add +1 to the option the anon user clicked
-  const displayCounts = optimisticPick
-    ? {
-        ...voteCounts,
-        [String(optimisticPick)]: (voteCounts[String(optimisticPick)] || 0) + 1,
-      }
-    : voteCounts;
+  const displayCounts = voteCounts;
 
   const totalVotes = Object.values(displayCounts).reduce((a, b) => a + b, 0);
-  const revealBars = voted || !!optimisticPick;
+  const revealBars = voted;
 
   const handleVote = async (optionId) => {
     // If loading or already voted for this exact option, ignore
@@ -87,10 +71,6 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
       return updated;
     });
 
-    const chosen = post.pollOptions.find(
-      (o) => String(o._id ?? o.id) === String(optionId)
-    );
-
     setLoading(true);
     try {
       const res = await fetch(`/api/post/${postId}/vote`, {
@@ -105,8 +85,6 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
           data.options.map((o) => [String(o._id ?? o.id), o.voteCount])
         );
         setVoteCounts(newCounts);
-        setOptimisticPick(null);
-        onVoteSuccess?.(chosen?.text || "");
         toast.success(isChangingVote ? "Vote updated!" : "Vote recorded!");
       } else {
         const data = await res.json().catch(() => ({}));
@@ -129,7 +107,10 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
     }
   };
 
-  const pickedOption = post.pollOptions.find((o) => o._id === optimisticPick);
+  const pickedOption = post.pollOptions.find(
+    (option) => String(option._id ?? option.id) === String(selectedOptionId)
+  );
+  const pickedName = pickedOption?.text?.replace(/<[^>]*>/g, "").split("(")[0].trim();
   const isTwoOptions = post.pollOptions.length === 2;
   const anyHasImage = post.pollOptions.some((o) => !!o.image);
 
@@ -319,52 +300,31 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
 
       {/* ── Confirmed vote feedback ───────────────────────────────────────── */}
       {voted && (
-        <div className="space-y-2.5 pt-1">
-          <div className="flex items-center justify-between gap-2 px-1">
-            <p className="text-xs text-muted-foreground">
-              ✓ Vote recorded — {totalVotes.toLocaleString()}{" "}
-              {totalVotes === 1 ? "person has" : "people have"} voted
-            </p>
-
-            {/* 1-Click Viral Share Card Trigger */}
-            <button
-              type="button"
-              onClick={() => setShowShareModal(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold transition border border-primary/20 hover:border-primary/40 shrink-0"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Share Verdict Card</span>
-            </button>
-          </div>
-
-          {/* Gentle, non-blocking upsell for guests after they participate */}
-          {!session?.user && (
-            <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-muted/40 border border-border/50 text-xs">
-              <span className="text-muted-foreground truncate">
-                Save your votes & build your Fandom Passport:
-              </span>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => openLoginPrompt?.()}
-                  className="font-semibold text-primary hover:underline"
-                >
-                  Log in
-                </button>
-                <span className="text-muted-foreground/40">•</span>
-                <Link
-                  href="/register"
-                  className="font-semibold text-primary hover:underline"
-                >
-                  Sign up
-                </Link>
-              </div>
-            </div>
-          )}
+        <div className="flex min-w-0 items-center gap-2 rounded-lg bg-muted/30 px-2.5 py-2">
+          <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            {totalVotes.toLocaleString()} {totalVotes === 1 ? "vote" : "votes"}
+            <span className="mx-1.5 text-muted-foreground/50">·</span>
+            You picked <span className="font-semibold text-foreground">{pickedName || "your side"}</span>
+          </p>
+          <button
+            type="button"
+            onClick={onDefendPick}
+            className="shrink-0 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90"
+          >
+            Defend pick
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowShareModal(true)}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            Share
+          </button>
         </div>
       )}
 
-      {/* ── Share Verdict Card Modal ──────────────────────────────────────── */}
+      {/* ── Share Pick Modal ──────────────────────────────────────────────── */}
       {showShareModal && (
         <DilemmaShareModal
           isOpen={showShareModal}
@@ -375,38 +335,6 @@ export default function DilemmaViewer({ post, postId, onVoteSuccess, initialVote
           voteCounts={displayCounts}
           selectedOptionId={selectedOptionId}
         />
-      )}
-
-      {/* ── Fallback nudge (if any optimistic state pending) ───────────────── */}
-      {optimisticPick && !voted && (
-        <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 space-y-3">
-          <div>
-            <p className="text-sm font-semibold text-foreground">
-              You picked{" "}
-              <span className="text-primary">&ldquo;{pickedOption?.text}&rdquo;</span> 👍
-            </p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Create a free account to record your vote — takes 10 seconds.
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <button
-              onClick={() => openLoginPrompt?.()}
-              className="flex-1 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors"
-            >
-              Log in
-            </button>
-            <Link
-              href="/register"
-              className="flex-1 py-2 rounded-lg border border-primary text-primary text-sm font-semibold hover:bg-primary/5 transition-colors text-center"
-            >
-              Sign up free
-            </Link>
-          </div>
-          <p className="text-center text-xs text-muted-foreground">
-            {totalVotes.toLocaleString()} {totalVotes === 1 ? "person" : "people"} voted so far
-          </p>
-        </div>
       )}
     </div>
   );

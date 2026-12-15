@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import CommentForm from "./CommentForm";
 import CommentItem from "./CommentItem";
+import { getTopLevelCommentId, prependReplyMention } from "@lib/commentText";
 
 export default function CommentsPanel({
   entityType,
@@ -110,6 +111,7 @@ export default function CommentsPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ entityType, entityId, text }),
       });
+      if (!res.ok) throw new Error("Failed to post comment");
       const saved = await res.json();
       setComments((prev) =>
         prev.map((c) =>
@@ -121,23 +123,36 @@ export default function CommentsPanel({
     } catch (err) {
       console.error(err);
       setComments((prev) => prev.filter((c) => c._id !== tempId));
+      onCountChange?.((prev) => Math.max(prev - 1, 0));
     } finally {
       setPosting(false);
     }
   };
 
-  const handleReply = async (parentId, text) => {
+  const handleReply = async (replyTargetId, text) => {
     if (!isLoggedIn) return openLoginPrompt?.();
+    const replyTarget =
+      comments.find((comment) => String(comment._id) === String(replyTargetId)) ||
+      comments
+        .flatMap((comment) => comment.replies || [])
+        .find((reply) => String(reply._id) === String(replyTargetId));
+    if (!replyTarget) return;
+
+    const rootCommentId = getTopLevelCommentId(replyTarget);
+    const replyText = prependReplyMention(
+      text,
+      replyTarget.userId?.name || "User"
+    );
     const tempId = `temp-${Date.now()}`;
     const optimisticReply = {
       _id: tempId,
       userId: currentUser,
-      text,
+      text: replyText,
       createdAt: new Date().toISOString(),
     };
     setComments((prev) =>
       prev.map((c) =>
-        c._id === parentId
+        String(c._id) === String(rootCommentId)
           ? {
               ...c,
               replyCount: (c.replyCount ?? c.replies.length ?? 0) + 1,
@@ -154,15 +169,15 @@ export default function CommentsPanel({
         body: JSON.stringify({
           entityType,
           entityId,
-          text,
-          parentCommentId: parentId,
+          text: replyText,
+          parentCommentId: replyTargetId,
         }),
       });
       if (!res.ok) throw new Error("Failed to post reply");
       const saved = await res.json();
       setComments((prev) =>
         prev.map((c) =>
-          c._id === parentId
+          String(c._id) === String(rootCommentId)
             ? {
                 ...c,
                 replies: c.replies.map((r) =>
@@ -176,7 +191,7 @@ export default function CommentsPanel({
       console.error(err);
       setComments((prev) =>
         prev.map((c) =>
-          c._id === parentId
+          String(c._id) === String(rootCommentId)
             ? {
                 ...c,
                 replyCount: Math.max((c.replyCount ?? 1) - 1, 0),

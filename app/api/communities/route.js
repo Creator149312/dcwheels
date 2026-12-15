@@ -19,43 +19,15 @@ export async function GET(req) {
       : null;
 
     if (sidebar) {
-      const userId = await sessionUserId();
-      const followedIds = userId
-        ? (await Follow.find({ userId, entityType: "community" })
-            .select("entityId")
-            .limit(50)
-            .lean())
-            .map((follow) => follow.entityId)
-            .filter((id) => id && mongoose.Types.ObjectId.isValid(String(id)))
-        : [];
-      const followedCommunities = followedIds.length
-        ? await Community.find({ _id: { $in: followedIds }, status: "active" })
-            .select("name slug categories")
-            .lean()
-        : [];
-      const followedById = new Map(
-        followedCommunities.map((community) => [String(community._id), community])
-      );
-      const orderedFollowed = followedIds
-        .map((id) => followedById.get(String(id)))
-        .filter(Boolean)
-        .slice(0, 10);
-      const remaining = 10 - orderedFollowed.length;
-      const otherCommunities = remaining > 0
-        ? await Community.find({
-            status: "active",
-            ...(orderedFollowed.length
-              ? { _id: { $nin: orderedFollowed.map((community) => community._id) } }
-              : {}),
-          })
-            .select("name slug categories")
-            .limit(remaining)
-            .lean()
-        : [];
-      const communities = [...orderedFollowed, ...otherCommunities];
-      const cacheControl = userId
-        ? "private, no-store"
-        : "public, s-maxage=60, stale-while-revalidate=300";
+      const SIDEBAR_COMMUNITY_SLUGS = ["anime", "gaming", "movies"];
+      const pinnedDocs = await Community.find({
+        slug: { $in: SIDEBAR_COMMUNITY_SLUGS },
+        status: "active",
+      })
+        .select("name slug categories icon")
+        .lean();
+      const pinnedBySlug = new Map(pinnedDocs.map((c) => [c.slug, c]));
+      const communities = SIDEBAR_COMMUNITY_SLUGS.map((slug) => pinnedBySlug.get(slug)).filter(Boolean);
 
       return NextResponse.json(
         {
@@ -63,10 +35,11 @@ export async function GET(req) {
             id: String(community._id),
             name: community.name,
             slug: community.slug,
+            icon: community.icon || null,
             categories: community.categories || [],
           })),
         },
-        { headers: { "Cache-Control": cacheControl } }
+        { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" } }
       );
     }
 

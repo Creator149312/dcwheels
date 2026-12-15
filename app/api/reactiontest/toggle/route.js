@@ -6,7 +6,9 @@ import { connectMongoDB } from "@/lib/mongodb";
 import Reaction from "@models/reaction";
 import Wheel from "@models/wheel";
 import User from "@models/user";
+import Page from "@models/page";
 import Post from "@models/post";
+import TopicPage from "@models/topicpage";
 import UnifiedList from "@models/unifiedlist";
 import Comment from "@models/comment";
 import { sessionUserId } from "@/utils/SessionData";
@@ -15,6 +17,15 @@ import { enqueueMilestoneCheck } from "@/lib/milestoneEmailService";
 import { checkRateLimit, getIpFromRequest, rateLimitResponse } from "@lib/rateLimit";
 import { syncListIndexedState } from "@/lib/listIndexGate";
 import { refreshEntityHotScore } from "@lib/hotScore";
+import { canAccessActivityComments } from "@lib/commentVisibility";
+
+const COMMENTABLE_ACTIVITY_MODELS = {
+  post: Post,
+  question: Post,
+  wheel: Wheel,
+  uwheel: Wheel,
+  list: UnifiedList,
+};
 
 export async function PATCH(req) {
   const ip = getIpFromRequest(req);
@@ -40,12 +51,47 @@ export async function PATCH(req) {
     if (!mongoose.Types.ObjectId.isValid(entityId)) {
       return NextResponse.json({ error: "Invalid entityId" }, { status: 400 });
     }
+    if (entityType === "comment" && reactionType !== "like") {
+      return NextResponse.json(
+        { error: "Comments only support likes" },
+        { status: 400 }
+      );
+    }
 
     const entityObjectId = new mongoose.Types.ObjectId(entityId);
 
     const userId = await sessionUserId();
     if (!userId) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    if (entityType === "comment") {
+      const comment = await Comment.findOne({
+        _id: entityObjectId,
+        isDeleted: { $ne: true },
+      })
+        .select("entityType entityId")
+        .lean();
+      if (!comment) {
+        return NextResponse.json({ error: "Comment not found" }, { status: 404 });
+      }
+
+      if (comment.entityType === "page" || comment.entityType === "topicpage") {
+        const Model = comment.entityType === "page" ? Page : TopicPage;
+        if (!(await Model.exists({ _id: comment.entityId }))) {
+          return NextResponse.json({ error: "Comment not found" }, { status: 404 });
+        }
+      } else {
+        const Model = COMMENTABLE_ACTIVITY_MODELS[comment.entityType];
+        const activity = Model
+          ? await Model.findById(comment.entityId)
+              .select("userId isPublic isDeleted shadowBanned expiresAt")
+              .lean()
+          : null;
+        if (!canAccessActivityComments(activity, userId)) {
+          return NextResponse.json({ error: "Comment not found" }, { status: 404 });
+        }
+      }
     }
 
     const existing = await Reaction.findOne({
@@ -189,6 +235,31 @@ export async function PATCH(req) {
           entityTitle: updated.name || "List",
           entityUrl: updated.slug ? `/lists/${updated.slug}` : `/lists/${entityId}`,
         });
+      }
+    } else if (entityType === "comment" && likeCountDelta !== 0) {
+      const updatedComment = await Comment.findOneAndUpdate(
+        { _id: entityObjectId, isDeleted: { $ne: true } },
+        [
+          {
+            $set: {
+              likesCount: {
+                $max: [
+                  { $add: [{ $ifNull: ["$likesCount", 0] }, likeCountDelta] },
+                  0,
+                ],
+              },
+            },
+          },
+        ]
+      );
+      if (!updatedComment) {
+        await Reaction.deleteOne({
+          userId,
+          entityType: "comment",
+          entityId: entityObjectId,
+          reactionType: "like",
+        });
+        return NextResponse.json({ error: "Comment not found" }, { status: 404 });
       }
     }
 

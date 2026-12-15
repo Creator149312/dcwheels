@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useState, useMemo, useCallback } from "react";
+import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import toast from "react-hot-toast";
-import { Download, Copy, Share2, Check, Loader2, Sparkles, X } from "lucide-react";
-import { TwitterIcon, WhatsAppIcon } from "@components/BrandIcons";
+import { Download, Copy, Share2, Check, Loader2, X } from "lucide-react";
 import { generateDilemmaCard } from "@utils/dilemmaCardGenerator";
 
 export default function DilemmaShareModal({
@@ -15,21 +14,23 @@ export default function DilemmaShareModal({
   voteCounts = {},
   selectedOptionId = null,
 }) {
-  const [format, setFormat] = useState("story"); // "story" (9:16) or "landscape" (16:9)
+  const [format, setFormat] = useState("story"); // "story" (9:16) or "square" (1:1)
   const [imageBlob, setImageBlob] = useState(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [isGenerating, setIsGenerating] = useState(true);
   const [copiedImage, setCopiedImage] = useState(false);
+  const previewUrlRef = useRef("");
 
-  // Derive canonical direct post link for sharing and card watermark
   const canonicalPostUrl = useMemo(() => {
     if (typeof window === "undefined") return "https://spinpapa.com";
     return postId ? `${window.location.origin}/posts/${postId}` : window.location.href;
   }, [postId]);
-
-  const postUrl = useMemo(() => {
-    return canonicalPostUrl.replace(/^https?:\/\//, "");
-  }, [canonicalPostUrl]);
+  const pickedName = options
+    .find((option) => String(option._id ?? option.id) === String(selectedOptionId))
+    ?.text?.replace(/<[^>]*>/g, "")
+    .split("(")[0]
+    .trim() || "my side";
+  const shareText = `I picked ${pickedName} — who wins?`;
 
   const generate = useCallback(async () => {
     if (!isOpen) return;
@@ -40,13 +41,13 @@ export default function DilemmaShareModal({
         options,
         voteCounts,
         selectedOptionId,
-        postUrl,
         format,
       });
 
       if (result) {
         setImageBlob(result.blob);
         const url = URL.createObjectURL(result.blob);
+        previewUrlRef.current = url;
         setPreviewUrl(url);
       }
     } catch (err) {
@@ -55,12 +56,15 @@ export default function DilemmaShareModal({
     } finally {
       setIsGenerating(false);
     }
-  }, [isOpen, postTitle, options, voteCounts, selectedOptionId, postUrl, format]);
+  }, [isOpen, postTitle, options, voteCounts, selectedOptionId, format]);
 
   useEffect(() => {
     generate();
     return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = "";
+      }
     };
   }, [generate]);
 
@@ -76,8 +80,8 @@ export default function DilemmaShareModal({
       try {
         await navigator.share({
           files: [file],
-          title: `Pop Culture Verdict: ${postTitle}`,
-          text: `Here is where the debate stands on Spinpapa! What's your verdict?`,
+          title: "Share your pick",
+          text: shareText,
           url: canonicalPostUrl,
         });
         toast.success("Shared successfully!");
@@ -89,8 +93,8 @@ export default function DilemmaShareModal({
     } else if (navigator.share) {
       try {
         await navigator.share({
-          title: `Pop Culture Verdict: ${postTitle}`,
-          text: `Here is where the debate stands on Spinpapa! What's your verdict?`,
+          title: "Share your pick",
+          text: shareText,
           url: canonicalPostUrl,
         });
       } catch {}
@@ -117,7 +121,7 @@ export default function DilemmaShareModal({
         const item = new ClipboardItem({ "image/png": imageBlob });
         await navigator.clipboard.write([item]);
         setCopiedImage(true);
-        toast.success("Card copied to clipboard! Paste into Discord or Reddit.");
+        toast.success("Image copied to clipboard.");
         setTimeout(() => setCopiedImage(false), 2500);
       } else {
         handleDownload();
@@ -127,19 +131,13 @@ export default function DilemmaShareModal({
     }
   };
 
-  const handleTwitterShare = () => {
-    const text = encodeURIComponent(
-      `Settle this debate: "${postTitle}"\n\nWhat's your verdict? Vote here:`
-    );
-    const url = encodeURIComponent(canonicalPostUrl);
-    window.open(`https://twitter.com/intent/tweet?text=${text}&url=${url}`, "_blank");
-  };
-
-  const handleWhatsAppShare = () => {
-    const text = encodeURIComponent(
-      `Check out this debate: "${postTitle}"\n\nWhat's your verdict?\n${canonicalPostUrl}`
-    );
-    window.open(`https://api.whatsapp.com/send?text=${text}`, "_blank");
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(canonicalPostUrl);
+      toast.success("Link copied.");
+    } catch {
+      toast.error("Could not copy the link.");
+    }
   };
 
   return (
@@ -147,15 +145,7 @@ export default function DilemmaShareModal({
       <div className="relative w-full max-w-lg bg-card text-card-foreground border border-border/60 rounded-2xl shadow-2xl p-4 sm:p-5 flex flex-col max-h-[92vh] overflow-y-auto">
         {/* Modal Header */}
         <div className="flex items-center justify-between pb-3 border-b border-border/40">
-          <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-primary/10 text-primary">
-              <Sparkles className="w-5 h-5" />
-            </span>
-            <div>
-              <h3 className="font-bold text-base leading-tight">Share Fandom Verdict Card</h3>
-              <p className="text-xs text-muted-foreground">Post to Instagram Stories, Discord or X</p>
-            </div>
-          </div>
+          <h3 className="font-bold text-base leading-tight">Share your pick</h3>
           <button
             onClick={onClose}
             className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition"
@@ -175,22 +165,22 @@ export default function DilemmaShareModal({
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            📱 9:16 Story / TikTok
+            Story (9:16)
           </button>
           <button
-            onClick={() => setFormat("landscape")}
+            onClick={() => setFormat("square")}
             className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition ${
-              format === "landscape"
+              format === "square"
                 ? "bg-primary text-primary-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            💻 16:9 Feed / Discord / X
+            Post (1:1)
           </button>
         </div>
 
         {/* Card Preview */}
-        <div className="relative w-full rounded-xl overflow-hidden bg-black/60 border border-white/10 flex items-center justify-center min-h-[260px] max-h-[380px] my-1">
+        <div className="relative w-full overflow-hidden rounded-xl bg-muted/20 flex items-center justify-center min-h-[260px] max-h-[380px] my-1">
           {isGenerating ? (
             <div className="flex flex-col items-center gap-2 text-muted-foreground">
               <Loader2 className="w-7 h-7 animate-spin text-primary" />
@@ -200,58 +190,57 @@ export default function DilemmaShareModal({
             <img
               src={previewUrl}
               alt="Dilemma Verdict Card"
-              className="max-h-[360px] w-auto object-contain rounded-lg shadow-lg"
+              className="max-h-[360px] w-auto object-contain"
             />
           ) : null}
         </div>
 
         {/* Action Controls */}
-        <div className="space-y-2 mt-3 pt-2 border-t border-border/40">
-          <div className="flex gap-2">
+        <div className="mt-3 space-y-2 border-t border-border/40 pt-3">
+          <div className="flex gap-2 md:hidden">
             <button
               onClick={handleNativeShare}
               disabled={isGenerating}
-              className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs sm:text-sm font-semibold hover:bg-primary/90 transition shadow-md disabled:opacity-50"
+              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50"
             >
               <Share2 className="w-4 h-4" />
-              Share / Story
+              Share
             </button>
+            <button
+              onClick={handleDownload}
+              disabled={isGenerating}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-4 py-2.5 text-sm font-semibold transition hover:bg-muted disabled:opacity-50"
+            >
+              <Download className="h-4 w-4" />
+              Save
+            </button>
+          </div>
+
+          <div className="hidden gap-2 md:flex">
             <button
               onClick={handleCopyImage}
               disabled={isGenerating}
-              className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border border-border bg-background hover:bg-muted text-xs sm:text-sm font-semibold transition disabled:opacity-50"
+              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50"
             >
-              {copiedImage ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4" />}
+              {copiedImage ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
               {copiedImage ? "Copied!" : "Copy Image"}
             </button>
             <button
               onClick={handleDownload}
               disabled={isGenerating}
-              className="p-2.5 rounded-xl border border-border bg-background hover:bg-muted text-foreground transition disabled:opacity-50"
-              title="Download PNG"
-              aria-label="Download PNG"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-background px-4 py-2.5 text-sm font-semibold text-foreground transition hover:bg-muted disabled:opacity-50"
             >
               <Download className="w-4 h-4" />
+              Download
             </button>
           </div>
 
-          <div className="flex items-center justify-center gap-2 pt-1">
-            <span className="text-[11px] text-muted-foreground">Direct post:</span>
+          <div className="hidden justify-center md:flex">
             <button
-              onClick={handleTwitterShare}
-              className="p-1.5 rounded-lg border border-border/50 hover:bg-muted text-muted-foreground hover:text-foreground transition"
-              title="Share to X"
-              aria-label="Share to X"
+              onClick={handleCopyLink}
+              className="text-xs font-medium text-muted-foreground transition hover:text-foreground"
             >
-              <TwitterIcon className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={handleWhatsAppShare}
-              className="p-1.5 rounded-lg border border-border/50 hover:bg-muted text-muted-foreground hover:text-foreground transition"
-              title="Share to WhatsApp"
-              aria-label="Share to WhatsApp"
-            >
-              <WhatsAppIcon className="w-3.5 h-3.5" />
+              Copy link
             </button>
           </div>
         </div>

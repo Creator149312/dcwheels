@@ -16,10 +16,10 @@ export default async function RelatedCommunities({ topicPageId }) {
 
   return (
     <div aria-label="Related communities" className="my-2.5 flex flex-wrap items-center gap-2">
-      <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/25 bg-indigo-500/10 py-1 pl-3 pr-1.5">
+      <div className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-muted/50 py-1 pl-3 pr-1.5">
         <Link
           href={`/c/${primary.slug}`}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:underline"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:underline"
         >
           <Users className="w-3.5 h-3.5 shrink-0" />
           <span>{primary.name} Community</span>

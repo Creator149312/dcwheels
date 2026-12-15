@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { calculateHotScore } from "../lib/hotScore.js";
 import { isPostDiscoverable } from "../lib/discoverability.js";
+import { isValidWheelResultImageUrl } from "../lib/wheelResult.js";
 import { freezeTagUpdate } from "../lib/tagWriteFreeze.js";
 const { Schema, models } = mongoose;
 
@@ -51,6 +52,44 @@ const postImageSchema = new Schema(
   { _id: false }
 );
 
+const wheelResultSchema = new Schema(
+  {
+    resultLabel: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 240,
+    },
+    resultImageUrl: {
+      type: String,
+      default: null,
+      maxlength: 2048,
+      validate: {
+        validator: (value) => value == null || isValidWheelResultImageUrl(value),
+        message: "Wheel result image URL must be a valid HTTP(S) or local URL.",
+      },
+    },
+    sliceColor: {
+      type: String,
+      default: null,
+      match: /^#(?:[\da-f]{3}|[\da-f]{6})$/i,
+    },
+    sliceCount: {
+      type: Number,
+      default: null,
+      min: 1,
+      max: 1000,
+    },
+    wheelTitle: {
+      type: String,
+      default: null,
+      trim: true,
+      maxlength: 100,
+    },
+  },
+  { _id: false }
+);
+
 const postSchema = new Schema(
   {
     userId: {
@@ -91,8 +130,15 @@ const postSchema = new Schema(
     // Main content (600 chars max, similar to Threads/Twitter)
     content: {
       type: String,
-      required: true,
+      required: function () {
+        return !this.wheelResult;
+      },
+      default: "",
       maxlength: 600,
+    },
+    wheelResult: {
+      type: wheelResultSchema,
+      default: null,
     },
 
     // UI hint for feeds to apply "See More" logic

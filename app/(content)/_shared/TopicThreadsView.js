@@ -139,8 +139,8 @@ export function TopicPageHeader({ topic, communitySlot = null }) {
     <header className="pb-4">
       <div className="flex items-start justify-between gap-3">
         {/* Left: Compact Poster/Avatar + H1 Title + Subtitle */}
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="relative h-14 w-11 sm:h-16 sm:w-12 shrink-0 rounded-xl overflow-hidden bg-muted border border-border/60 shadow-2xs flex items-center justify-center">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <div className="relative h-20 w-14 shrink-0 rounded-xl overflow-hidden bg-muted border border-border/60 shadow-2xs flex items-center justify-center sm:w-16 sm:h-16">
             {topic.cover ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
@@ -155,12 +155,12 @@ export function TopicPageHeader({ topic, communitySlot = null }) {
           </div>
 
           <div className="min-w-0 pt-0.5">
-            <h1 className="text-lg sm:text-2xl font-bold text-foreground leading-tight">
+            <h1 className="text-base sm:text-lg font-extrabold text-foreground leading-snug">
               {topic.title}
             </h1>
 
             {/* Compact subtitle row (Year, Studio, Rating, Worth It) */}
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
               <span className="uppercase font-bold tracking-wider text-[10px] text-primary bg-primary/10 px-1.5 py-0.5 rounded">
                 {type}
               </span>
@@ -256,7 +256,7 @@ export function TopicPageHeader({ topic, communitySlot = null }) {
                   onClick={() => setMenuOpen(false)}
                   className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-semibold hover:bg-muted transition-colors"
                 >
-                  <Disc3 size={15} className="text-violet-500" />
+                  <Disc3 size={15} className="text-muted-foreground" />
                   <span>Create Wheel</span>
                 </Link>
                 <Link
@@ -288,7 +288,7 @@ export function TopicPageHeader({ topic, communitySlot = null }) {
         <div className="mt-3">
           <p
             onClick={isExpandable ? () => setExpanded((v) => !v) : undefined}
-            className={`text-xs sm:text-sm text-muted-foreground leading-relaxed ${
+            className={`text-[15px] leading-[1.4] text-muted-foreground ${
               expanded ? "" : "line-clamp-2"
             } ${isExpandable ? "cursor-pointer" : ""}`}
           >
@@ -298,7 +298,7 @@ export function TopicPageHeader({ topic, communitySlot = null }) {
             <button
               type="button"
               onClick={() => setExpanded((v) => !v)}
-              className="mt-1 inline-flex items-center gap-0.5 text-xs font-semibold text-foreground/80 hover:text-foreground"
+              className="mt-1 inline-flex items-center gap-0.5 text-[13px] font-semibold text-foreground/80 hover:text-foreground"
             >
               <span>{expanded ? "Show less" : "More"}</span>
               {expanded ? (

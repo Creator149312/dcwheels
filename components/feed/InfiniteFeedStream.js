@@ -407,7 +407,12 @@ export default function InfiniteFeedStream({
         )}
 
         {item.docType === "post" ? (
-          <PostCard post={item} currentContextId={currentContextId} currentCommunityId={communityId} />
+          <PostCard
+            post={item}
+            currentContextId={currentContextId}
+            currentTopicPageId={topicPageId}
+            currentCommunityId={communityId}
+          />
         ) : item.docType === "wheel" ? (
           <WheelFeedCard wheel={item} currentCommunityId={communityId} />
         ) : item.docType === "list" ? (
@@ -417,7 +422,7 @@ export default function InfiniteFeedStream({
         ) : null}
       </>
     );
-  }, [relatedPages, currentContextId, communityId, stableItems]);
+  }, [relatedPages, currentContextId, topicPageId, communityId, stableItems]);
 
   if (!items || items.length === 0) {
     if (error && !loadingMore) {
@@ -461,7 +466,7 @@ export default function InfiniteFeedStream({
   }
 
   return (
-    <div className="flex w-full max-w-2xl flex-col border-border">
+    <div className="flex w-full flex-col border-border">
       <VirtualizedFeed
         items={stableItems}
         renderItem={renderItem}
