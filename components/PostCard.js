@@ -2,6 +2,7 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useSession } from "next-auth/react";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
@@ -104,13 +105,13 @@ function PostCard({
   currentTopicPageId = null,
   currentCommunityId = null,
 }) {
+  const router = useRouter();
   const articleRef = useRef(null);
   const entityScrollerRef = useRef(null);
   const imageScrollerRef = useRef(null);
   const { data: session, status: sessionStatus } = useSession();
   const openLoginPrompt = useLoginPrompt();
   const openPostComposer = usePostComposer();
-  const [showComments, setShowComments] = useState(defaultOpenComments);
   const [commentCount, setCommentCount] = useState(post.commentCount || 0);
   const [isExpired, setIsExpired] = useState(false);
 
@@ -469,7 +470,7 @@ function PostCard({
               }
               sizes="(max-width: 480px) 480px, (max-width: 780px) 780px, 1080px"
               alt="Post attachment"
-              className="block h-auto max-h-[440px] w-auto max-w-full rounded-xl bg-[#1C1C21] ring-1 ring-inset ring-white/10 object-contain sm:max-h-[480px]"
+              className="block h-auto max-h-[560px] w-auto max-w-full rounded-xl bg-[#1C1C21] ring-1 ring-inset ring-white/10 object-contain sm:max-h-[620px]"
               loading="lazy"
               decoding="async"
             />
@@ -478,11 +479,11 @@ function PostCard({
       )}
 
       {postImages.length > 1 && (
-        <div className="relative group/post-images mb-3 px-4 sm:px-0">
+        <div className="relative group/post-images mt-2.5 mb-3">
           <div
             ref={imageScrollerRef}
             onScroll={(event) => updateImageCarousel(event.currentTarget)}
-            className="flex snap-x snap-proximity gap-2 overflow-x-auto overscroll-x-contain scrollbar-hide"
+            className="flex snap-x snap-proximity gap-2 overflow-x-auto overscroll-x-contain px-4 scroll-pl-4 scrollbar-hide sm:px-0 sm:scroll-pl-0"
             style={{ scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}
           >
             {postImages.map((postImage, index) => (
@@ -493,7 +494,7 @@ function PostCard({
                   setActiveImageIndex(index);
                   setLightboxOpen(true);
                 }}
-                className="flex h-[260px] w-[76vw] max-w-[300px] shrink-0 snap-start items-center justify-center overflow-hidden rounded-xl cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset sm:h-[300px]"
+                className="flex h-[260px] max-w-[85%] shrink-0 snap-start items-center justify-center overflow-hidden rounded-xl cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset sm:h-[300px]"
                 aria-label={`Open image ${index + 1} of ${postImages.length}`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -504,9 +505,9 @@ function PostCard({
                       ? `${postImage.imageVariants.sm} 480w, ${postImage.imageVariants.md} 780w, ${postImage.imageVariants.lg} 1080w`
                       : undefined
                   }
-                  sizes="(max-width: 480px) 76vw, 300px"
+                  sizes="(max-width: 480px) 85vw, 480px"
                   alt={`Post attachment ${index + 1}`}
-                  className="h-full w-full rounded-xl bg-[#1C1C21] ring-1 ring-inset ring-white/10 object-cover object-[50%_20%]"
+                  className="block h-full w-auto max-w-full rounded-xl bg-[#1C1C21] ring-1 ring-inset ring-white/10 object-cover object-[50%_20%]"
                   loading={index < 2 ? "eager" : "lazy"}
                   decoding="async"
                 />
@@ -569,17 +570,20 @@ function PostCard({
             postId={post._id || post.id}
             initialVotedOptionId={post.userVotedOptionId || null}
             onDefendPick={() => {
-              const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
-              if (isMobile) {
-                window.dispatchEvent(new CustomEvent("comments:open-drawer", {
-                  detail: { entityId: String(post._id || post.id) },
-                }));
+              if (defaultOpenComments) {
+                document.getElementById("comments-section")?.scrollIntoView({
+                  behavior: "smooth",
+                  block: "start",
+                });
+                setTimeout(() => {
+                  window.dispatchEvent(new CustomEvent("comment-form:focus"));
+                }, 300);
                 return;
               }
-              setShowComments(true);
-              setTimeout(() => {
-                window.dispatchEvent(new CustomEvent("comment-form:focus"));
-              }, 150);
+              try {
+                sessionStorage.setItem("sp_focus_comment", String(post._id || post.id));
+              } catch {}
+              router.push(getPostUrl(post));
             }}
           />
         </div>
@@ -616,7 +620,7 @@ function PostCard({
           )}
           <div
             ref={entityScrollerRef}
-            className="flex items-stretch gap-2.5 overflow-x-auto pb-2 snap-x snap-mandatory px-4 sm:px-0 scrollbar-hide"
+            className="flex items-stretch gap-2.5 overflow-x-auto pb-2 snap-x snap-mandatory px-4 scroll-pl-4 sm:px-0 sm:scroll-pl-0 scrollbar-hide"
             style={{ scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}
           >
             {visibleEntities.slice(0, 20).map((entity, idx) => {
@@ -819,14 +823,20 @@ function PostCard({
         shareUrl={`/posts/${postId}`}
         className="pt-2 sm:pt-2.5 px-4 sm:px-0"
         onCommentClick={() => {
-          const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
-          if (isMobile) {
-            window.dispatchEvent(new CustomEvent("comments:open-drawer", {
-              detail: { entityId: String(postId) },
-            }));
+          if (defaultOpenComments) {
+            document.getElementById("comments-section")?.scrollIntoView({
+              behavior: "smooth",
+              block: "start",
+            });
+            setTimeout(() => {
+              window.dispatchEvent(new CustomEvent("comment-form:focus"));
+            }, 300);
             return;
           }
-          setShowComments((prev) => !prev);
+          try {
+            sessionStorage.setItem("sp_focus_comment", String(postId));
+          } catch {}
+          router.push(getPostUrl(post));
         }}
         onQuoteClick={() => {
           if (!session) {
@@ -868,17 +878,17 @@ function PostCard({
         }
       />
 
-      {/* Universal Comments Section — togglable in feed, proactive in single view */}
-      <UniversalCommentsSection
-        entityType="post"
-        entityId={postId}
-        visible={showComments}
-        showTitle={false}
-        initialCount={post.commentCount || 0}
-        onCountChange={setCommentCount}
-        className=""
-        isInFeed={!defaultOpenComments}
-      />
+      {/* Universal Comments Section — mounted only on single post detail view */}
+      {defaultOpenComments && (
+        <UniversalCommentsSection
+          entityType="post"
+          entityId={postId}
+          visible={true}
+          initialCount={post.commentCount || 0}
+          onCountChange={setCommentCount}
+          className="px-4 sm:px-0"
+        />
+      )}
 
       {lightboxOpen && activeImage && (
         <PostMediaLightbox

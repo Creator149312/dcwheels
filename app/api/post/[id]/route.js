@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import mongoose from "mongoose";
 import { revalidateTag, revalidatePath } from "next/cache";
 import { connectMongoDB } from "@lib/mongodb";
 import Post from "@models/post";
@@ -263,10 +264,16 @@ export async function PATCH(req, { params }) {
             (optId && existingById.get(String(optId))) ||
             existingPollOptions[idx] ||
             null;
+          const rawTopicPageId = opt.topicPageId;
+          const topicPageId =
+            rawTopicPageId && mongoose.Types.ObjectId.isValid(String(rawTopicPageId))
+              ? new mongoose.Types.ObjectId(String(rawTopicPageId))
+              : matched?.topicPageId || null;
           return {
             ...(matched?._id ? { _id: matched._id } : {}),
             text: opt.text?.trim() || "",
             image: opt.image || null,
+            topicPageId,
             imageVariants: opt.imageVariants
               ? {
                   sm: opt.imageVariants.sm || opt.image || null,

@@ -40,6 +40,9 @@ export function PostComposerProvider({ children }) {
           initialMode={composerProps.initialMode || "text"}
           initialText={composerProps.initialText || ""}
           initialImageDataUrl={composerProps.initialImageDataUrl || ""}
+          initialPollOptions={composerProps.initialPollOptions || null}
+          matchupPromptChips={composerProps.matchupPromptChips || null}
+          lockPoll={Boolean(composerProps.lockPoll)}
           onClose={closePostComposer}
         />
       )}

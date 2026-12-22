@@ -236,7 +236,7 @@ function ListShelf({ list, currentCommunityId = null }) {
 
         <div
           ref={scrollerRef}
-          className="flex items-stretch gap-2.5 overflow-x-auto pb-2 snap-x snap-mandatory px-4 sm:px-0 scrollbar-hide"
+          className="flex items-stretch gap-2.5 overflow-x-auto pb-2 snap-x snap-mandatory px-4 scroll-pl-4 sm:px-0 sm:scroll-pl-0 scrollbar-hide"
           style={{ scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}
         >
           {previewItems.map((item, idx) => (
@@ -287,6 +287,11 @@ function ListShelf({ list, currentCommunityId = null }) {
 
           <Link
             href={listUrl}
+            onClick={() => {
+              try {
+                sessionStorage.setItem("sp_focus_comment", String(list._id || list.id));
+              } catch {}
+            }}
             aria-label={list.commentCount > 0 ? `${list.commentCount} comments` : "Comment"}
             title="Comment"
             className="relative inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-2.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/60 text-sm font-medium transition leading-none active:scale-95 touch-manipulation"

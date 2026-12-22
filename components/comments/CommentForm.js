@@ -10,6 +10,7 @@ export default function CommentForm({
   openLoginPrompt,
   placeholder = "Add a comment...",
   autoFocus = false,
+  autoFocusNoScroll = false,
   initialValue = "",
   submitLabel = "Comment",
   loading = false,
@@ -18,17 +19,26 @@ export default function CommentForm({
   const [focused, setFocused] = useState(false);
   const textareaRef = useRef(null);
 
+  // Place cursor in the composer without scrolling the page away from the content above
+  useEffect(() => {
+    if (autoFocusNoScroll && isLoggedIn && textareaRef.current) {
+      textareaRef.current.focus({ preventScroll: true });
+      setFocused(true);
+    }
+  }, [autoFocusNoScroll, isLoggedIn]);
+
   // Listen for global custom focus event for detail page scrolling + focus trigger
   useEffect(() => {
-    const handleGlobalFocus = () => {
-      if (textareaRef.current) {
-        textareaRef.current.focus();
+    const handleGlobalFocus = (event) => {
+      if (textareaRef.current && isLoggedIn) {
+        const preventScroll = Boolean(event?.detail?.preventScroll);
+        textareaRef.current.focus({ preventScroll });
         setFocused(true);
       }
     };
     window.addEventListener("comment-form:focus", handleGlobalFocus);
     return () => window.removeEventListener("comment-form:focus", handleGlobalFocus);
-  }, []);
+  }, [isLoggedIn]);
 
   const handleSubmit = (e) => {
     e.preventDefault();

@@ -145,32 +145,66 @@ export function buildOrderedFeed(items = [], options = {}) {
 }
 
 /**
- * Reorder a batch of feed items for the warm state: boost items whose tags
- * match the user's tracked affinities, while reserving a permanent discovery
- * floor so the feed never becomes a single-fandom echo chamber.
+ * Reorder a batch of feed items for the warm state: boost items whose tags,
+ * community, or creator match the user's tracked affinities and follows, while
+ * reserving a permanent discovery floor so the feed never becomes an echo chamber.
  *
  * @param {Array} items - raw feed items (before slotting)
  * @param {Object|null} affinityShares - { anime: 0.6, game: 0.3, ... } from getAffinityShares()
  * @param {number} discoveryFloor - fraction of items that must be non-affinity (default 15%)
+ * @param {Object|null} followSignals - { communityIds: Set|Array, userIds: Set|Array }
  */
-export function applyWarmOrder(items = [], affinityShares = null, discoveryFloor = 0.15) {
-  if (!affinityShares || items.length === 0) return items;
+export function applyWarmOrder(
+  items = [],
+  affinityShares = null,
+  discoveryFloor = 0.15,
+  followSignals = null
+) {
+  if (items.length === 0) return items;
 
-  const scored = items.map((item) => {
+  const followedCommunities = followSignals?.communityIds
+    ? new Set(followSignals.communityIds)
+    : null;
+  const followedUsers = followSignals?.userIds
+    ? new Set(followSignals.userIds)
+    : null;
+  const hasFollows =
+    (followedCommunities && followedCommunities.size > 0) ||
+    (followedUsers && followedUsers.size > 0);
+
+  if (!affinityShares && !hasFollows) return items;
+
+  const scored = items.map((item, idx) => {
     const tags = item.tags || [];
     const contentType = item.contentRef?.type || null;
     let score = 0;
 
-    for (const [cat, share] of Object.entries(affinityShares)) {
-      if (contentType === cat || tags.includes(cat)) score += share;
+    if (affinityShares) {
+      for (const [cat, share] of Object.entries(affinityShares)) {
+        if (contentType === cat || tags.includes(cat)) score += share;
+      }
     }
-    return { item, score };
+
+    if (followedCommunities && item.communityId && followedCommunities.has(String(item.communityId))) {
+      score += 1.0;
+    }
+
+    if (followedUsers && item.userId && followedUsers.has(String(item.userId))) {
+      score += 1.2;
+    }
+
+    return { item, score, idx };
   });
 
-  // Affinity-matched items first, then the rest — but keep relative order
-  // stable within each group so recency pacing is preserved.
-  const matched = scored.filter((s) => s.score > 0).map((s) => s.item);
+  // Boosted items first (ordered by score, preserving relative recency/hotScore on ties),
+  // followed by unmatched items.
+  const matched = scored
+    .filter((s) => s.score > 0)
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .map((s) => s.item);
   const unmatched = scored.filter((s) => s.score === 0).map((s) => s.item);
+
+  if (matched.length === 0) return items;
 
   // Discovery floor: interleave at least `floor` share of unmatched items
   // throughout, so a 90%-anime user still sees movies/games regularly.

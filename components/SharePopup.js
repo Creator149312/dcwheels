@@ -1,8 +1,7 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
-import { Share2, Send, Mail, X, Link, QrCode, Download, Copy, Check } from "lucide-react";
+import { Share2, Send, Mail, X, QrCode, Download, Copy, Check } from "lucide-react";
 import { FacebookIcon, TwitterIcon, LinkedInIcon, WhatsAppIcon, TelegramIcon } from "@components/BrandIcons";
-import { renderQRToCanvas, downloadQRCode } from "@utils/qrCode";
 import toast from "react-hot-toast";
 
 function formatShareCount(n) {
@@ -62,16 +61,25 @@ export default function SharePopup({
     }
   }, [urlProp]);
 
-  // Render QR code to canvas whenever the QR tab is active and URL is available
+  // Lazy-load QR generator only when the user actually opens the QR tab
   useEffect(() => {
-    if (showPopup && activeTab === "qr" && qrCanvasRef.current && url) {
-      renderQRToCanvas(qrCanvasRef.current, url, {
-        size: 200,
-        margin: 2,
-        darkColor: "#0f172a",
-        lightColor: "#ffffff",
-      });
-    }
+    if (!showPopup || activeTab !== "qr" || !qrCanvasRef.current || !url) return;
+    let cancelled = false;
+    import("@utils/qrCode")
+      .then(({ renderQRToCanvas }) => {
+        if (!cancelled && qrCanvasRef.current) {
+          renderQRToCanvas(qrCanvasRef.current, url, {
+            size: 200,
+            margin: 2,
+            darkColor: "#0f172a",
+            lightColor: "#ffffff",
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [showPopup, activeTab, url]);
 
   const togglePopup = async (e) => {
@@ -86,7 +94,7 @@ export default function SharePopup({
       if (isMobile) {
         try {
           await navigator.share({
-            title: "Check this out on SpinWheel",
+            title: "Check this out on Spinpapa",
             url: url || window.location.href,
           });
           recordShareIntent();
@@ -98,7 +106,10 @@ export default function SharePopup({
       }
     }
 
-    setShowPopup((prev) => !prev);
+    setShowPopup((prev) => {
+      if (!prev) setActiveTab("links");
+      return !prev;
+    });
   };
 
   const copyToClipboard = async () => {
@@ -113,9 +124,15 @@ export default function SharePopup({
     }
   };
 
-  const handleDownloadQR = () => {
-    downloadQRCode(url, "spinwheel-qr.png", 500);
-    toast.success("QR Code downloaded!");
+  const handleDownloadQR = async () => {
+    try {
+      const { downloadQRCode } = await import("@utils/qrCode");
+      downloadQRCode(url, "spinpapa-qr.png", 500);
+      recordShareIntent();
+      toast.success("QR Code downloaded!");
+    } catch {
+      toast.error("Unable to download QR code.");
+    }
   };
 
   const platformLinks = {
@@ -219,10 +236,11 @@ export default function SharePopup({
                   />
                   <button
                     onClick={copyToClipboard}
-                    className="px-3 py-2 bg-muted hover:bg-muted-foreground/10 text-foreground transition-colors shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-muted hover:bg-muted-foreground/10 text-foreground text-xs font-semibold transition-colors shrink-0"
                     title="Copy Link"
                   >
                     {copied ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
+                    <span>{copied ? "Copied" : "Copy"}</span>
                   </button>
                 </div>
 
@@ -251,7 +269,7 @@ export default function SharePopup({
                 </div>
 
                 <p className="text-[11px] text-muted-foreground text-center font-medium">
-                  Scan with any phone camera to open and spin instantly
+                  Scan with any phone camera to open instantly
                 </p>
 
                 <div className="flex items-center gap-2 w-full pt-1">

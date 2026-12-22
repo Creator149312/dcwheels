@@ -2,6 +2,7 @@
 
 import { Activity, Loader2, ChevronLeft, ChevronRight, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useState, useRef } from "react";
+import { useSession } from "next-auth/react";
 import { useFeedCache } from "@/hooks/useFeedCache";
 import PostCard from "@components/PostCard";
 import WheelFeedCard from "@components/WheelFeedCard";
@@ -27,6 +28,29 @@ const PREVIEWABLE_ENTITY_TYPES = new Set(["anime", "movie", "game", "character"]
 
 const FEED_LAYOUT = { adInterval: 6, topicPosition: 5 };
 const EMPTY_RELATED = [];
+
+let cachedFollowSignals = null;
+let cachedFollowPromise = null;
+
+function loadFollowSignals() {
+  if (cachedFollowSignals) return Promise.resolve(cachedFollowSignals);
+  if (!cachedFollowPromise) {
+    cachedFollowPromise = fetch("/api/follow?mine=1", { credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : { communityIds: [], userIds: [] }))
+      .then((data) => {
+        cachedFollowSignals = {
+          communityIds: Array.isArray(data?.communityIds) ? data.communityIds : [],
+          userIds: Array.isArray(data?.userIds) ? data.userIds : [],
+        };
+        return cachedFollowSignals;
+      })
+      .catch(() => ({ communityIds: [], userIds: [] }))
+      .finally(() => {
+        cachedFollowPromise = null;
+      });
+  }
+  return cachedFollowPromise;
+}
 
 function buildContextFeed(items, options, isFilteredFeed) {
   return isFilteredFeed
@@ -158,7 +182,7 @@ function RelatedTopicCarousel({ title = "Recommended for You", relatedPages = []
         {/* Scrollable Container */}
         <div
           ref={scrollRef}
-          className="flex items-stretch gap-2.5 overflow-x-auto pb-2 snap-x snap-mandatory px-4 sm:px-0 scrollbar-hide"
+          className="flex items-stretch gap-2.5 overflow-x-auto pb-2 snap-x snap-mandatory px-4 scroll-pl-4 sm:px-0 sm:scroll-pl-0 scrollbar-hide"
           style={{ scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}
         >
           {relatedPages.slice(0, 10).map((related) => (
@@ -242,6 +266,27 @@ export default function InfiniteFeedStream({
     rootMargin: '500px' // Pre-fetch next page before reaching bottom without over-fetching
   });
 
+  const { status: authStatus } = useSession();
+  const isGlobalFeed = type === "global" || !type;
+  const followSignalsRef = useRef(cachedFollowSignals);
+
+  useEffect(() => {
+    if (!isGlobalFeed) return;
+    if (authStatus === "unauthenticated") {
+      cachedFollowSignals = null;
+      followSignalsRef.current = null;
+      return;
+    }
+    if (authStatus !== "authenticated") return;
+    let active = true;
+    loadFollowSignals().then((signals) => {
+      if (active) followSignalsRef.current = signals;
+    });
+    return () => {
+      active = false;
+    };
+  }, [isGlobalFeed, authStatus]);
+
   // Keep a stable, layout-frozen copy of all displayed feed items with hydration-safe initial items
   const [stableItems, setStableItems] = useState(() => {
     if (initialItems && initialItems.length > 0) {
@@ -272,8 +317,12 @@ export default function InfiniteFeedStream({
 
     newRawItems.forEach(item => processedIdsRef.current.add(item._id || item.id));
 
-    const shares = type === "global" || !type ? getAffinityShares() : null;
-    const ordered = shares ? applyWarmOrder(newRawItems, shares) : newRawItems;
+    const shares = isGlobalFeed ? getAffinityShares() : null;
+    const followSignals = isGlobalFeed ? followSignalsRef.current : null;
+    const ordered =
+      shares || followSignals
+        ? applyWarmOrder(newRawItems, shares, 0.15, followSignals)
+        : newRawItems;
     const batch = buildContextFeed(
       ordered,
       { ...FEED_LAYOUT, slotOffset: slotCountRef.current },
@@ -283,7 +332,7 @@ export default function InfiniteFeedStream({
 
     // Append-only: rendered rows never move, so the scroll position never jumps.
     setStableItems(prev => [...prev, ...batch]);
-  }, [items, type, communityId, topicPageId]);
+  }, [items, isGlobalFeed, communityId, topicPageId]);
 
   // Listen for instant / optimistic client-side post creation events
   useEffect(() => {

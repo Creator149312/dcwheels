@@ -528,6 +528,11 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
 
           <Link
             href={wheelUrl}
+            onClick={() => {
+              try {
+                sessionStorage.setItem("sp_focus_comment", String(wheel._id || wheel.id));
+              } catch {}
+            }}
             aria-label={wheel.commentCount > 0 ? `${wheel.commentCount} comments` : "Comment"}
             title="Comment"
             className="relative inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-2.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/60 text-sm font-medium transition leading-none active:scale-95 touch-manipulation"

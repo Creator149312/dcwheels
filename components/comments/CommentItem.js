@@ -145,11 +145,21 @@ export default function CommentItem({
             </div>
           )}
 
-          <div className="flex gap-4 mt-2 items-center">
-            {/* Reply action */}
+          <div className="mt-1 -ml-2 flex min-h-10 items-center gap-1">
+            {!isDeleted && (
+              <ReactionButton
+                entityType="comment"
+                entityId={comment._id}
+                initialCount={comment.likesCount || 0}
+                reactedByCurrentUser={comment.likedByCurrentUser}
+                isLoggedIn={isLoggedIn}
+                openLoginPrompt={openLoginPrompt}
+                variant="flat"
+              />
+            )}
             {!isDeleted && (
               <button
-                className="inline-flex min-h-10 items-center px-2 -ml-2 text-[13px] font-bold text-muted-foreground/80 hover:text-primary transition-colors"
+                className="inline-flex min-h-10 items-center px-2 text-[13px] font-bold text-muted-foreground/80 hover:text-primary transition-colors"
                 onClick={() => setIsReplying(!isReplying)}
               >
                 Reply
@@ -172,20 +182,6 @@ export default function CommentItem({
                   setIsReplying(false);
                   reset();
                 }}
-              />
-            </div>
-          )}
-
-          {!isDeleted && (
-            <div className="mt-1 -ml-2">
-              <ReactionButton
-                entityType="comment"
-                entityId={comment._id}
-                initialCount={comment.likesCount || 0}
-                reactedByCurrentUser={comment.likedByCurrentUser}
-                isLoggedIn={isLoggedIn}
-                openLoginPrompt={openLoginPrompt}
-                variant="flat"
               />
             </div>
           )}

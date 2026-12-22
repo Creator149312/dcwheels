@@ -61,54 +61,58 @@ export default function WheelPlayerControls({
   };
 
   return (
-    <div className="absolute bottom-0 left-0 w-full bg-gradient-to-t from-black/70 via-black/40 to-transparent text-white flex items-center justify-between px-2.5 sm:px-4 pb-2 sm:pb-3 pt-6 sm:pt-8 z-10 pointer-events-auto touch-manipulation">
+    <div className="absolute bottom-0 left-0 z-10 flex w-full items-center justify-between gap-2 bg-gradient-to-t from-black/75 via-black/35 to-transparent px-2.5 pb-2 pt-6 text-white pointer-events-none sm:px-4 sm:pb-2.5 sm:pt-8">
       {/* Left Controls: Play/Pause + Volume */}
-      <div className="flex items-center gap-1 sm:gap-2 pointer-events-auto">
+      <div className="flex items-center gap-0.5 sm:gap-1.5 pointer-events-auto">
         {/* Play/Pause */}
         <button
+          type="button"
           onClick={handleSpinClick}
-          className="min-w-[38px] min-h-[38px] sm:min-w-[42px] sm:min-h-[42px] flex items-center justify-center rounded-full hover:bg-white/20 active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-white touch-manipulation cursor-pointer"
+          className="flex h-9 w-9 items-center justify-center rounded-full text-white/95 transition-colors hover:bg-white/15 hover:text-white active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-white/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] touch-manipulation cursor-pointer sm:h-10 sm:w-10"
           aria-label={mustSpin ? "Pause wheel" : "Spin wheel"}
+          title={mustSpin ? "Pause wheel" : "Spin wheel"}
         >
           {mustSpin ? (
-            <Pause size={20} className="sm:w-[22px] sm:h-[22px]" strokeWidth={2.5} />
+            <Pause size={19} strokeWidth={2} />
           ) : (
-            <Play size={20} className="sm:w-[22px] sm:h-[22px]" strokeWidth={2.5} />
+            <Play size={19} strokeWidth={2} />
           )}
         </button>
 
         {/* Mute/Unmute */}
         <button
+          type="button"
           onClick={toggleMute}
-          className="min-w-[38px] min-h-[38px] sm:min-w-[42px] sm:min-h-[42px] flex items-center justify-center rounded-full hover:bg-white/20 active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-white touch-manipulation cursor-pointer"
+          className="flex h-9 w-9 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/15 hover:text-white active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-white/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] touch-manipulation cursor-pointer sm:h-10 sm:w-10"
           title={muted ? "Unmute" : "Mute"}
           aria-label={muted ? "Unmute sounds" : "Mute sounds"}
         >
           {muted ? (
-            <VolumeX size={20} className="sm:w-[22px] sm:h-[22px]" strokeWidth={2.5} />
+            <VolumeX size={19} strokeWidth={2} />
           ) : (
-            <Volume2 size={20} className="sm:w-[22px] sm:h-[22px]" strokeWidth={2.5} />
+            <Volume2 size={19} strokeWidth={2} />
           )}
         </button>
       </div>
 
-      {/* Right Controls: Fullscreen */}
-      <div className="flex items-center gap-1 sm:gap-2 pointer-events-auto">
+      {/* Right Controls: Switch to List, Edit, Fullscreen */}
+      <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
         {/* Switch to List Button */}
         <button
           type="button"
           onClick={handleSwitchToList}
-          className="min-h-[36px] flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-white/10 hover:bg-white/25 active:scale-95 transition-all text-white outline-none focus-visible:ring-2 focus-visible:ring-white text-xs sm:text-sm font-semibold backdrop-blur-xs touch-manipulation cursor-pointer"
+          className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white/90 backdrop-blur-sm transition-colors hover:border-white/25 hover:bg-black/65 hover:text-white active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-white/80 touch-manipulation cursor-pointer sm:h-8 sm:w-auto sm:gap-1.5 sm:px-3 sm:text-xs sm:font-semibold"
           title="Convert this wheel into a rankable list or tier board"
+          aria-label="Switch to List"
         >
-          <ListOrdered size={16} className="text-violet-300 sm:w-[18px] sm:h-[18px]" />
-          <span>Switch to List</span>
+          <ListOrdered size={16} strokeWidth={2} />
+          <span className="hidden sm:inline">Switch to List</span>
         </button>
 
         {/* Edit button — opens the in-place Wheel Editor (Bottom Sheet on mobile, right sidebar on desktop) */}
         <button
           type="button"
-          className="min-h-[38px] flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full bg-yellow-400/20 hover:bg-yellow-400/30 border border-yellow-400/40 text-yellow-300 active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-white backdrop-blur-xs touch-manipulation cursor-pointer"
+          className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white/90 backdrop-blur-sm transition-colors hover:border-white/25 hover:bg-black/65 hover:text-white active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-white/80 touch-manipulation cursor-pointer sm:h-8 sm:w-auto sm:gap-1.5 sm:px-3 sm:text-xs sm:font-semibold"
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -128,21 +132,24 @@ export default function WheelPlayerControls({
             }
           }}
           aria-label="Edit wheel entries"
+          title="Edit wheel entries"
         >
-          <Pencil size={16} className="sm:w-[18px] sm:h-[18px]" />
-          <span className="font-bold text-xs sm:text-sm">Edit</span>
+          <Pencil size={15} strokeWidth={2} />
+          <span className="hidden sm:inline">Edit</span>
         </button>
 
-        {/* Fullscreen Button*/}
+        {/* Fullscreen Button */}
         <button
+          type="button"
           onClick={handleToggleFullScreen}
-          className="min-w-[38px] min-h-[38px] sm:min-w-[42px] sm:min-h-[42px] flex items-center justify-center rounded-full hover:bg-white/20 active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-white touch-manipulation cursor-pointer"
+          className="flex h-9 w-9 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/15 hover:text-white active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-white/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] touch-manipulation cursor-pointer sm:h-10 sm:w-10"
           aria-label={isFullScreen ? "Exit full screen" : "Enter full screen"}
+          title={isFullScreen ? "Exit full screen" : "Enter full screen"}
         >
           {isFullScreen ? (
-            <Minimize size={20} className="sm:w-[22px] sm:h-[22px]" strokeWidth={2.5} />
+            <Minimize size={19} strokeWidth={2} />
           ) : (
-            <Maximize size={20} className="sm:w-[22px] sm:h-[22px]" strokeWidth={2.5} />
+            <Maximize size={19} strokeWidth={2} />
           )}
         </button>
       </div>

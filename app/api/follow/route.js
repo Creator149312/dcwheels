@@ -54,6 +54,40 @@ export async function GET(req) {
 
     const session = await getServerSession(authOptions);
     const { searchParams } = new URL(req.url);
+
+    // Lightweight list of current user's followed communities & creators for feed soft-boosting
+    if (searchParams.get("mine") === "1") {
+      const userId = await sessionUserId();
+      if (!userId) {
+        return NextResponse.json(
+          { communityIds: [], userIds: [] },
+          { status: 200, headers: { "Cache-Control": "private, no-store" } }
+        );
+      }
+
+      const follows = await Follow.find({
+        userId,
+        entityType: { $in: ["user", "community"] },
+      })
+        .select("entityType entityId")
+        .limit(500)
+        .lean();
+
+      const communityIds = [];
+      const userIds = [];
+      for (const f of follows) {
+        const id = String(f.entityId || "");
+        if (!id) continue;
+        if (f.entityType === "community") communityIds.push(id);
+        else if (f.entityType === "user") userIds.push(id);
+      }
+
+      return NextResponse.json(
+        { communityIds, userIds },
+        { status: 200, headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
+
     const entityType = searchParams.get("entityType");
     const entityId = searchParams.get("entityId");
 

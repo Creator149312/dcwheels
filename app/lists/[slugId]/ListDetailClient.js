@@ -395,7 +395,7 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
   };
 
   return (
-    <div className={`relative max-w-4xl mx-auto ${initialList?.systemKey === "SYS_SAVED" ? "" : "px-2 py-2 sm:px-4 sm:py-4 md:px-6 md:py-6"}`}>
+    <div className={`relative max-w-4xl mx-auto ${initialList?.systemKey === "SYS_SAVED" ? "" : "px-2 py-1 sm:px-4 sm:py-2 md:px-6 md:py-3"}`}>
 
       {/* Content Mode Banner */}
       {isContentMode && (
@@ -425,7 +425,7 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
           </button>
         </div>
       ) : (
-        <div className="mb-6 sm:mb-8 pt-1 sm:pt-2">
+        <div className="mb-2 sm:mb-3 pt-1 sm:pt-2">
           {/* Top row: title + owner actions */}
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -565,7 +565,7 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
           </div>
 
           {/* List format and social actions share one responsive toolbar. */}
-          <div className="mt-4 border-t border-border/40 pt-3">
+          <div className="mt-3 border-t border-border/40 pt-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <StatsBar
                 entityType="list"
@@ -594,19 +594,13 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
                 commentCount={commentCount}
                 onCommentClick={() => {
                   if (typeof window !== 'undefined') {
-                    if (window.innerWidth < 768) {
-                      window.dispatchEvent(new CustomEvent("comments:open-drawer", {
-                        detail: { entityId: String(listId) }
-                      }));
-                    } else {
-                      const el = document.getElementById("comments-section");
-                      if (el) {
-                        el.scrollIntoView({ behavior: "smooth" });
-                        setTimeout(() => {
-                          window.dispatchEvent(new CustomEvent("comment-form:focus"));
-                        }, 300);
-                      }
-                    }
+                    document.getElementById("comments-section")?.scrollIntoView({
+                      behavior: "smooth",
+                      block: "start",
+                    });
+                    setTimeout(() => {
+                      window.dispatchEvent(new CustomEvent("comment-form:focus"));
+                    }, 300);
                   }
                 }}
               />
@@ -662,11 +656,11 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
 
       {/* ✅ Render Items by Selected Format */}
       {activeFormat === "tiered" && !isSystemList ? (
-        <div className="space-y-2">
+        <div className="space-y-1">
           {/* Tier Action / Remix Bar */}
           {list.items?.length > 0 &&
             (!(isTierRemixMode && !isOwner) || (!isRemixHintDismissed && !hasTierRemixChanges)) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/30 px-2.5 py-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/30 px-2.5 py-1">
               {isTierRemixMode && !isOwner ? (
                 <>
                   <p className="min-w-0 flex-1 text-xs sm:text-sm font-medium text-foreground">

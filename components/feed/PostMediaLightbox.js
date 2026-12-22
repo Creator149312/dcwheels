@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import { useSession } from "next-auth/react";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
 import { usePostComposer } from "@app/PostComposerProvider";
-import { X, MessageCircle, ChevronLeft, ChevronRight } from "lucide-react";
+import { X, MessageCircle, ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from "lucide-react";
 import { timeAgo } from "@utils/HelperFunctions";
 import { getPostUrl } from "@utils/UrlHandler";
 import PostActionBar from "@components/PostActionBar";
@@ -31,6 +31,9 @@ export default function PostMediaLightbox({
   const { openPostComposer } = usePostComposer();
   const [mobileCommentsOpen, setMobileCommentsOpen] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(initialImageIndex);
+  const [zoomScale, setZoomScale] = useState(1);
+  const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== "undefined" ? window.matchMedia("(min-width: 768px)").matches : true
   );
@@ -45,6 +48,41 @@ export default function PostMediaLightbox({
   onImageIndexChangeRef.current = onImageIndexChange;
   const touchStartXRef = useRef(null);
   const didSwipeRef = useRef(false);
+  const lastTapTimeRef = useRef(0);
+  const pinchStartDistRef = useRef(null);
+  const pinchStartScaleRef = useRef(1);
+  const panStartRef = useRef(null);
+  const canvasRef = useRef(null);
+  const zoomScaleRef = useRef(zoomScale);
+  zoomScaleRef.current = zoomScale;
+  const panOffsetRef = useRef(panOffset);
+  panOffsetRef.current = panOffset;
+
+  const clampPan = (x, y, scale) => {
+    if (scale <= 1) return { x: 0, y: 0 };
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const maxX = rect ? (rect.width * (scale - 1)) / 2 : 300;
+    const maxY = rect ? (rect.height * (scale - 1)) / 2 : 400;
+    return {
+      x: Math.max(-maxX, Math.min(maxX, x)),
+      y: Math.max(-maxY, Math.min(maxY, y)),
+    };
+  };
+
+  const resetZoom = () => {
+    setZoomScale(1);
+    setPanOffset({ x: 0, y: 0 });
+    setIsDragging(false);
+  };
+
+  const toggleZoom = () => {
+    if (zoomScaleRef.current > 1.05) {
+      resetZoom();
+    } else {
+      setZoomScale(2.2);
+      setPanOffset({ x: 0, y: 0 });
+    }
+  };
   const galleryImages = images.length > 0 ? images : [{ image: imageUrl }];
   const galleryLengthRef = useRef(galleryImages.length);
   galleryLengthRef.current = galleryImages.length;
@@ -79,6 +117,8 @@ export default function PostMediaLightbox({
       );
       if (nextIndex !== currentIndex) {
         onImageIndexChangeRef.current?.(nextIndex);
+        setZoomScale(1);
+        setPanOffset({ x: 0, y: 0 });
       }
       return nextIndex;
     });
@@ -149,22 +189,85 @@ export default function PostMediaLightbox({
     >
       {/* Left / Main Image Canvas */}
       <div
-        className="relative flex-1 flex items-center justify-center min-w-0 min-h-0 p-2 sm:p-6"
+        ref={canvasRef}
+        className="relative flex-1 flex items-center justify-center min-w-0 min-h-0 overflow-hidden p-0 sm:p-6 touch-none"
         onClick={() => {
           if (didSwipeRef.current) {
             didSwipeRef.current = false;
             return;
           }
+          if (zoomScaleRef.current > 1.05) {
+            resetZoom();
+            return;
+          }
           dismiss();
         }}
         onTouchStart={(event) => {
-          touchStartXRef.current = event.touches[0]?.clientX ?? null;
+          if (event.touches.length === 2) {
+            const dx = event.touches[0].clientX - event.touches[1].clientX;
+            const dy = event.touches[0].clientY - event.touches[1].clientY;
+            pinchStartDistRef.current = Math.hypot(dx, dy);
+            pinchStartScaleRef.current = zoomScaleRef.current;
+            panStartRef.current = null;
+            touchStartXRef.current = null;
+            return;
+          }
+          if (event.touches.length === 1) {
+            const t = event.touches[0];
+            if (zoomScaleRef.current > 1.05) {
+              panStartRef.current = {
+                x: t.clientX,
+                y: t.clientY,
+                ox: panOffsetRef.current.x,
+                oy: panOffsetRef.current.y,
+              };
+              setIsDragging(true);
+            } else {
+              touchStartXRef.current = t.clientX;
+            }
+          }
+        }}
+        onTouchMove={(event) => {
+          if (event.touches.length === 2 && pinchStartDistRef.current) {
+            const dx = event.touches[0].clientX - event.touches[1].clientX;
+            const dy = event.touches[0].clientY - event.touches[1].clientY;
+            const dist = Math.hypot(dx, dy);
+            const nextScale = Math.max(
+              1,
+              Math.min(3.5, pinchStartScaleRef.current * (dist / pinchStartDistRef.current))
+            );
+            setZoomScale(nextScale);
+            setPanOffset((prev) => clampPan(prev.x, prev.y, nextScale));
+            didSwipeRef.current = true;
+            return;
+          }
+          if (event.touches.length === 1 && panStartRef.current && zoomScaleRef.current > 1.05) {
+            const t = event.touches[0];
+            const nx = panStartRef.current.ox + (t.clientX - panStartRef.current.x);
+            const ny = panStartRef.current.oy + (t.clientY - panStartRef.current.y);
+            if (Math.abs(t.clientX - panStartRef.current.x) > 4 || Math.abs(t.clientY - panStartRef.current.y) > 4) {
+              didSwipeRef.current = true;
+            }
+            setPanOffset(clampPan(nx, ny, zoomScaleRef.current));
+          }
         }}
         onTouchEnd={(event) => {
+          if (event.touches.length < 2) {
+            pinchStartDistRef.current = null;
+          }
+          if (panStartRef.current) {
+            panStartRef.current = null;
+            setIsDragging(false);
+            if (zoomScaleRef.current <= 1.05) resetZoom();
+            window.setTimeout(() => {
+              didSwipeRef.current = false;
+            }, 150);
+            return;
+          }
           const startX = touchStartXRef.current;
           const endX = event.changedTouches[0]?.clientX;
           touchStartXRef.current = null;
-          if (startX == null || endX == null || galleryImages.length < 2) return;
+          if (startX == null || endX == null || galleryImages.length < 2 || zoomScaleRef.current > 1.05) return;
           const deltaX = startX - endX;
           if (Math.abs(deltaX) < 48) return;
           didSwipeRef.current = true;
@@ -173,18 +276,65 @@ export default function PostMediaLightbox({
           }, 300);
           navigateImage(deltaX > 0 ? 1 : -1);
         }}
+        onMouseDown={(event) => {
+          if (zoomScaleRef.current <= 1.05) return;
+          event.preventDefault();
+          panStartRef.current = {
+            x: event.clientX,
+            y: event.clientY,
+            ox: panOffsetRef.current.x,
+            oy: panOffsetRef.current.y,
+          };
+          setIsDragging(true);
+        }}
+        onMouseMove={(event) => {
+          if (!panStartRef.current || zoomScaleRef.current <= 1.05) return;
+          const nx = panStartRef.current.ox + (event.clientX - panStartRef.current.x);
+          const ny = panStartRef.current.oy + (event.clientY - panStartRef.current.y);
+          if (Math.abs(event.clientX - panStartRef.current.x) > 4 || Math.abs(event.clientY - panStartRef.current.y) > 4) {
+            didSwipeRef.current = true;
+          }
+          setPanOffset(clampPan(nx, ny, zoomScaleRef.current));
+        }}
+        onMouseUp={() => {
+          if (!panStartRef.current) return;
+          panStartRef.current = null;
+          setIsDragging(false);
+          window.setTimeout(() => {
+            didSwipeRef.current = false;
+          }, 100);
+        }}
+        onMouseLeave={() => {
+          if (panStartRef.current) {
+            panStartRef.current = null;
+            setIsDragging(false);
+          }
+        }}
       >
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            dismiss();
-          }}
-          aria-label="Close image viewer"
-          className="absolute top-3 right-3 md:top-4 md:left-4 md:right-auto z-20 min-w-[44px] min-h-[44px] rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/15 flex items-center justify-center transition"
-        >
-          <X size={20} />
-        </button>
+        <div className="absolute top-3 right-3 md:top-4 md:left-4 md:right-auto z-20 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleZoom();
+            }}
+            aria-label={zoomScale > 1.05 ? "Zoom out" : "Zoom in"}
+            className="min-w-[44px] min-h-[44px] rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/15 flex items-center justify-center transition"
+          >
+            {zoomScale > 1.05 ? <ZoomOut size={19} /> : <ZoomIn size={19} />}
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              dismiss();
+            }}
+            aria-label="Close image viewer"
+            className="min-w-[44px] min-h-[44px] rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/15 flex items-center justify-center transition"
+          >
+            <X size={20} />
+          </button>
+        </div>
 
         {galleryImages.length > 1 && (
           <>
@@ -228,9 +378,25 @@ export default function PostMediaLightbox({
           srcSet={activeSrcSet}
           sizes="100vw"
           alt={`Post attachment ${activeImageIndex + 1}`}
-          onClick={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (didSwipeRef.current) return;
+            const now = Date.now();
+            if (now - lastTapTimeRef.current < 280) {
+              lastTapTimeRef.current = 0;
+              toggleZoom();
+            } else {
+              lastTapTimeRef.current = now;
+            }
+          }}
           draggable="false"
-          className="max-h-[calc(100dvh-9rem)] md:max-h-[92vh] max-w-full w-auto h-auto object-contain select-none rounded-md"
+          style={{
+            transform: `translate3d(${panOffset.x}px, ${panOffset.y}px, 0) scale(${zoomScale})`,
+            transition: isDragging ? "none" : "transform 160ms ease-out",
+          }}
+          className={`max-h-[calc(100dvh-7.5rem)] md:max-h-[92vh] max-w-full w-auto h-auto object-contain select-none rounded-md ${
+            zoomScale > 1.05 ? (isDragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in"
+          }`}
         />
       </div>
 

@@ -290,17 +290,25 @@ export async function POST(req) {
       communityId: taxonomy.communityId,
       hasPoll: !!hasPoll,
       pollOptions: hasPoll
-        ? pollOptions.map((opt) => ({
-            text: (typeof opt === "string" ? opt : opt.text).trim(),
-            image: typeof opt === "string" ? null : opt.image || null,
-            imageVariants: typeof opt === "string" || !opt.imageVariants
-              ? null
-              : {
-                  sm: opt.imageVariants.sm || opt.image || null,
-                  md: opt.imageVariants.md || opt.image || null,
-                },
-            voteCount: 0,
-          }))
+        ? pollOptions.map((opt) => {
+            const rawTopicPageId = typeof opt === "string" ? null : opt?.topicPageId;
+            const validTopicPageId =
+              rawTopicPageId && mongoose.Types.ObjectId.isValid(String(rawTopicPageId))
+                ? new mongoose.Types.ObjectId(String(rawTopicPageId))
+                : null;
+            return {
+              text: (typeof opt === "string" ? opt : opt.text).trim(),
+              image: typeof opt === "string" ? null : opt.image || null,
+              topicPageId: validTopicPageId,
+              imageVariants: typeof opt === "string" || !opt.imageVariants
+                ? null
+                : {
+                    sm: opt.imageVariants.sm || opt.image || null,
+                    md: opt.imageVariants.md || opt.image || null,
+                  },
+              voteCount: 0,
+            };
+          })
         : [],
       isPublic: !!isPublic,
       ogMeta,
@@ -411,6 +419,7 @@ export async function POST(req) {
         _id: String(option._id),
         text: option.text,
         image: option.image || null,
+        topicPageId: option.topicPageId ? String(option.topicPageId) : null,
         imageVariants: option.imageVariants || null,
         voteCount: option.voteCount || 0,
       })),

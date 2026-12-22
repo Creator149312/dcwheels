@@ -11,6 +11,7 @@ export default function CommentsPanel({
   openLoginPrompt,
   currentUser,
   visible = false,
+  autoFocusNoScroll = false,
   onCountChange,
 }) {
   const [comments, setComments] = useState([]);
@@ -287,6 +288,7 @@ export default function CommentsPanel({
         openLoginPrompt={openLoginPrompt}
         loading={posting}
         autoFocus={false}
+        autoFocusNoScroll={autoFocusNoScroll}
       />
 
       {loading && comments.length === 0 ? (

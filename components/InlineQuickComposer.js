@@ -13,8 +13,10 @@ import {
   Disc3,
   Globe,
   Lock,
+  ArrowLeftRight,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { useLoginPrompt } from "@app/LoginPromptProvider";
 import { compressImage } from "@utils/imageCompression";
 import { MAX_POST_IMAGES } from "@lib/postValidation";
 import AboutTopicPicker from "@components/AboutTopicPicker";
@@ -36,10 +38,14 @@ export default function InlineQuickComposer({
   initialMode = "text", // "text" | "photo" | "poll"
   initialText = "",
   initialImageDataUrl = "",
+  initialPollOptions = null,
+  matchupPromptChips = null,
+  lockPoll = false,
   onClose,
 }) {
   const router = useRouter();
   const { data: session } = useSession();
+  const openLoginPrompt = useLoginPrompt();
   const [loadedContentRef, setLoadedContentRef] = useState(null);
   const resolvedContentRef = postId ? loadedContentRef || contentRef : contentRef;
 
@@ -54,6 +60,7 @@ export default function InlineQuickComposer({
   const [text, setText] = useState(() => {
     if (postId) return "";
     if (initialText) return initialText;
+    if (Array.isArray(initialPollOptions) && initialPollOptions.length >= 2) return "";
     if (typeof window === "undefined") return "";
     return sessionStorage.getItem(
       `spinpapa:quick-draft:${
@@ -100,11 +107,22 @@ export default function InlineQuickComposer({
   const fileInputRef = useRef(null);
 
   // Poll state (defaults to 2-way VS comparison)
-  const [hasPoll, setHasPoll] = useState(initialMode === "poll");
-  const [pollOptions, setPollOptions] = useState([
-    { text: "", image: "" },
-    { text: "", image: "" },
-  ]);
+  const [hasPoll, setHasPoll] = useState(
+    initialMode === "poll" || (Array.isArray(initialPollOptions) && initialPollOptions.length >= 2)
+  );
+  const [pollOptions, setPollOptions] = useState(() => {
+    if (Array.isArray(initialPollOptions) && initialPollOptions.length >= 2) {
+      return initialPollOptions.map((opt) => ({
+        text: String(opt?.text || "").slice(0, 65),
+        image: opt?.image || "",
+        ...(opt?.topicPageId ? { topicPageId: String(opt.topicPageId) } : {}),
+      }));
+    }
+    return [
+      { text: "", image: "" },
+      { text: "", image: "" },
+    ];
+  });
   const [pollImagePreviews, setPollImagePreviews] = useState({});
   const pollUploadPromisesRef = useRef({});
   const isEditing = Boolean(postId);
@@ -461,11 +479,31 @@ export default function InlineQuickComposer({
     }
   };
 
+  const handleSwapPollOptions = () => {
+    if (pollOptions.length !== 2 || hasExistingPollVotes) return;
+    setPollOptions((prev) => [prev[1], prev[0]]);
+    setPollImagePreviews((prev) => {
+      const next = { ...prev };
+      const first = prev[0];
+      const second = prev[1];
+      if (second !== undefined) next[0] = second;
+      else delete next[0];
+      if (first !== undefined) next[1] = first;
+      else delete next[1];
+      return next;
+    });
+  };
+
   // Submit post optimistically: close modal immediately and confirm in background
   const handleSubmit = async (e) => {
     e?.preventDefault();
     setError("");
     if (isLoadingEdit || editLoadError || isSubmitting) return;
+
+    if (!session?.user) {
+      openLoginPrompt?.("Log in to publish your post");
+      return;
+    }
 
     const trimmed = text.trim();
     const hasWheelResult = Boolean(wheelResult?.resultLabel);
@@ -826,6 +864,30 @@ export default function InlineQuickComposer({
           </div>
 
           <div className="space-y-3">
+            {/* 1-tap Prompt Chips for VS Matchups */}
+            {Array.isArray(matchupPromptChips) && matchupPromptChips.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {matchupPromptChips.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => {
+                      setText(chip);
+                      setError("");
+                      textareaRef.current?.focus();
+                    }}
+                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      text.trim() === chip
+                        ? "border-foreground/40 bg-foreground/10 text-foreground"
+                        : "border-border bg-muted/40 text-muted-foreground hover:border-foreground/25 hover:text-foreground"
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {/* Textarea */}
             <textarea
               ref={textareaRef}
@@ -918,15 +980,31 @@ export default function InlineQuickComposer({
               <span className="text-xs font-bold text-primary uppercase tracking-wider">
                 {pollOptions.length === 2 ? "Head-to-Head (VS Battle)" : "4-Way Comparison Grid"}
               </span>
-              <button
-                type="button"
-                onClick={() => setHasPoll(false)}
-                disabled={hasExistingPollVotes}
-                title={hasExistingPollVotes ? "A poll with votes cannot be removed" : "Remove poll"}
-                className="text-xs text-muted-foreground hover:text-destructive transition disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Cancel Poll
-              </button>
+              <div className="flex items-center gap-2.5">
+                {pollOptions.length === 2 && !hasExistingPollVotes && (
+                  <button
+                    type="button"
+                    onClick={handleSwapPollOptions}
+                    title="Swap left and right"
+                    aria-label="Swap options"
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-[11px] font-semibold text-muted-foreground hover:text-foreground transition"
+                  >
+                    <ArrowLeftRight size={11} />
+                    <span>Swap</span>
+                  </button>
+                )}
+                {!lockPoll && (
+                  <button
+                    type="button"
+                    onClick={() => setHasPoll(false)}
+                    disabled={hasExistingPollVotes}
+                    title={hasExistingPollVotes ? "A poll with votes cannot be removed" : "Remove poll"}
+                    className="text-xs text-muted-foreground hover:text-destructive transition disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Cancel Poll
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="relative grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -952,6 +1030,7 @@ export default function InlineQuickComposer({
                         />
                         <button
                           type="button"
+                          disabled={lockPoll}
                           onClick={() => {
                             setPollOptions((prev) => {
                               const next = [...prev];
@@ -964,7 +1043,7 @@ export default function InlineQuickComposer({
                               return next;
                             });
                           }}
-                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center"
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center disabled:hidden"
                         >
                           <X size={10} />
                         </button>
@@ -976,54 +1055,63 @@ export default function InlineQuickComposer({
                         type="text"
                         value={opt.text}
                         onChange={(e) => handlePollOptionChange(idx, e.target.value)}
+                        readOnly={lockPoll}
                         placeholder={`Choice ${idx + 1}`}
                         maxLength={65}
-                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md border border-border/70 bg-background text-xs font-medium text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-1 focus:ring-primary"
+                        className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-md border border-border/70 bg-background text-xs font-medium text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-1 focus:ring-primary ${
+                          lockPoll ? "cursor-default" : ""
+                        }`}
                       />
-                      <label
-                        htmlFor={`inline-poll-opt-${idx}`}
-                        className="cursor-pointer p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-muted transition shrink-0"
-                        title={hasImg ? "Change Photo" : "Add Photo"}
-                        aria-label={hasImg ? "Change Photo" : "Add Photo"}
-                      >
-                        <ImageIcon size={15} />
-                      </label>
-                      <input
-                        type="file"
-                        id={`inline-poll-opt-${idx}`}
-                        accept="image/jpeg,image/png,image/webp"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) handlePollOptionImageSelect(idx, file);
-                          e.target.value = "";
-                        }}
-                      />
+                      {!lockPoll && (
+                        <>
+                          <label
+                            htmlFor={`inline-poll-opt-${idx}`}
+                            className="cursor-pointer p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-muted transition shrink-0"
+                            title={hasImg ? "Change Photo" : "Add Photo"}
+                            aria-label={hasImg ? "Change Photo" : "Add Photo"}
+                          >
+                            <ImageIcon size={15} />
+                          </label>
+                          <input
+                            type="file"
+                            id={`inline-poll-opt-${idx}`}
+                            accept="image/jpeg,image/png,image/webp"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) handlePollOptionImageSelect(idx, file);
+                              e.target.value = "";
+                            }}
+                          />
+                        </>
+                      )}
                     </div>
                   </div>
                 );
               })}
             </div>
 
-            <div className="flex items-center justify-between mt-2.5 pt-2 border-t border-border/30">
-              <span className="text-[10px] text-muted-foreground">
-                Add photos to create a visual comparison card
-              </span>
-              <button
-                type="button"
-                onClick={handleToggleAddOptions}
-                disabled={pollOptions.length > 2 && hasExistingPollVotes}
-                className="text-xs font-bold text-primary hover:underline flex items-center gap-1 disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
-              >
-                {pollOptions.length === 2 ? (
-                  <>
-                    <Plus size={12} /> Add 2 More Options (4-Way)
-                  </>
-                ) : (
-                  <>Back to 2 Options (VS)</>
-                )}
-              </button>
-            </div>
+            {!lockPoll && (
+              <div className="flex items-center justify-between mt-2.5 pt-2 border-t border-border/30">
+                <span className="text-[10px] text-muted-foreground">
+                  Add photos to create a visual comparison card
+                </span>
+                <button
+                  type="button"
+                  onClick={handleToggleAddOptions}
+                  disabled={pollOptions.length > 2 && hasExistingPollVotes}
+                  className="text-xs font-bold text-primary hover:underline flex items-center gap-1 disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+                >
+                  {pollOptions.length === 2 ? (
+                    <>
+                      <Plus size={12} /> Add 2 More Options (4-Way)
+                    </>
+                  ) : (
+                    <>Back to 2 Options (VS)</>
+                  )}
+                </button>
+              </div>
+            )}
           </div>
         )}
 

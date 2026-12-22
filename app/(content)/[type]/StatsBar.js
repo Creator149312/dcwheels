@@ -149,7 +149,9 @@ export default function StatsBar({
 
   const isFlat = variant === "flat";
 
-  if (loading) {
+  // Keep actions that already have their display data visible while fetching
+  // viewer-only reaction state. Save/follow controls still wait for their counts.
+  if (loading && (show?.save || show?.follow)) {
     if (isFlat) {
       return (
         <div className="flex items-center gap-1.5 sm:gap-3">

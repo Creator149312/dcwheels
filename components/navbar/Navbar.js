@@ -36,7 +36,7 @@ const Navbar = ({ onToggleSidebar }) => {
 
           <Link href="/" className="flex items-center group gap-2">
             <Image
-              src="/spin-wheel-logo.png"
+              src="/logo/spin-wheel-logo.png"
               alt="logo"
               width="36"
               height="36"

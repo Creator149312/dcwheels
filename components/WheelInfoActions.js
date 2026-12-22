@@ -3,11 +3,18 @@
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import StatsBar from "@app/(content)/[type]/StatsBar";
 import QuickSaveButton from "@components/QuickSaveButton";
-import RemixButton from "@components/RemixButton";
-import { Code2, BarChart2 } from "lucide-react";
+import QuoteRemixMenu from "@components/QuoteRemixMenu";
+import { BarChart2, Code2, MoreHorizontal } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 // Lazy-load on interaction only — removes embed and stats modal from
 // the initial JS parse path, cutting TBT.
@@ -41,6 +48,7 @@ function formatCount(n) {
  *   initialMeta — server-fetched meta: analytics, reactions, commentCount
  */
 export default function WheelInfoActions({ wheelId, wheelTitle, wheelEntityType = "wheel", wheelSlug = "", authorHandle, initialMeta = null }) {
+  const router = useRouter();
   const { data: session } = useSession();
 
   const [engagement, setEngagement] = useState({
@@ -140,24 +148,38 @@ export default function WheelInfoActions({ wheelId, wheelTitle, wheelEntityType 
 
   return (
     <div className="w-full px-2 sm:px-3 text-left text-foreground mb-1">
-      <div className="flex items-center justify-between gap-2">
-        {/* Left: Avatar + Stats */}
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {/* Left: Avatar + (Desktop: Username + Views) + Spins */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {authorHandle ? (
-            <Link href={`/u/${encodeURIComponent(authorHandle)}`} className="hover:opacity-80 transition flex-shrink-0">
-              <div className="h-7 w-7 md:h-8 md:w-8 rounded-full bg-muted flex items-center justify-center text-xs font-bold text-foreground">
+            <Link
+              href={`/u/${encodeURIComponent(authorHandle)}`}
+              className="flex items-center gap-1.5 hover:opacity-80 transition group shrink-0"
+              title={`@${authorHandle}`}
+            >
+              <div className="h-7 w-7 md:h-8 md:w-8 rounded-full bg-muted flex items-center justify-center text-xs font-bold text-foreground flex-shrink-0">
                 {displayCreator ? displayCreator.charAt(0).toUpperCase() : ""}
               </div>
+              <span className="hidden sm:inline text-sm font-semibold text-foreground group-hover:underline truncate max-w-[160px]">
+                @{authorHandle}
+              </span>
             </Link>
           ) : (
-            <div className="h-7 w-7 md:h-8 md:w-8 rounded-full bg-muted flex items-center justify-center text-xs font-bold text-foreground flex-shrink-0">
-              {displayCreator ? displayCreator.charAt(0).toUpperCase() : ""}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="h-7 w-7 md:h-8 md:w-8 rounded-full bg-muted flex items-center justify-center text-xs font-bold text-foreground flex-shrink-0">
+                {displayCreator ? displayCreator.charAt(0).toUpperCase() : ""}
+              </div>
+              <span className="hidden sm:inline text-sm font-semibold text-foreground truncate">
+                {displayCreator}
+              </span>
             </div>
           )}
-          
-          <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground whitespace-nowrap">
-            <span>{formatCount(engagement.view_count)} views</span>
-            <span className="opacity-40">•</span>
+
+          <span className="hidden sm:inline text-xs text-muted-foreground opacity-40 shrink-0">•</span>
+
+          <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0">
+            <span className="hidden sm:inline">{formatCount(engagement.view_count)} views</span>
+            <span className="hidden sm:inline opacity-40">•</span>
             <button
               type="button"
               onClick={() => setShowSpinStats(true)}
@@ -171,11 +193,12 @@ export default function WheelInfoActions({ wheelId, wheelTitle, wheelEntityType 
         </div>
 
         {/* Right: Actions */}
-        <div className="flex items-center gap-1 md:gap-2">
+        <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
           <StatsBar
             entityType="wheel"
             entityId={wheelId}
             session={session}
+            variant="flat"
             knownCounts={{
               like: likeCount,
             }}
@@ -190,47 +213,61 @@ export default function WheelInfoActions({ wheelId, wheelTitle, wheelEntityType 
             show={{ like: true, share: true, save: false, follow: false, comment: true }}
             commentCount={commentCount}
             shareCount={shareCount}
+            middleSlot={
+              <QuoteRemixMenu
+                content={{
+                  type: "wheel",
+                  id: String(wheelId),
+                  title: wheelTitle || "Untitled Wheel",
+                  slug: wheelSlug || null,
+                  authorName: displayCreator,
+                  authorHandle: authorHandle || null,
+                  description: "",
+                  image: null,
+                }}
+                onRemix={() => {
+                  router.push(`/wheels/create?remix=${encodeURIComponent(wheelId)}`);
+                }}
+              />
+            }
             onCommentClick={() => {
-              if (window.innerWidth < 768) {
-                // Phase 3: Mobile Detail -> Simple custom event to open the drawer
-                window.dispatchEvent(new CustomEvent("comments:open-drawer", {
-                  detail: { entityId: String(wheelId) }
-                }));
-              } else {
-                // Desktop -> Scroll to the comments section AND focus input
-                const el = document.getElementById("comments-section");
-                if (el) {
-                  el.scrollIntoView({ behavior: "smooth" });
-                  // Focus the comment textarea
-                  setTimeout(() => {
-                    window.dispatchEvent(new CustomEvent("comment-form:focus"));
-                  }, 300);
-                }
-              }
+              document.getElementById("comments-section")?.scrollIntoView({
+                behavior: "smooth",
+                block: "start",
+              });
+              setTimeout(() => {
+                window.dispatchEvent(new CustomEvent("comment-form:focus"));
+              }, 300);
             }}
           />
 
-          <QuickSaveButton
-            entityType={wheelEntityType}
-            entityId={wheelId}
-            itemTitle={wheelTitle}
-            itemSlug={wheelSlug || wheelId}
-            variant="button"
-          />
-
-          <RemixButton
-            href={`/wheels/create?remix=${encodeURIComponent(wheelId)}`}
-            title="Remix and customize your own wheel"
-          />
-
-          <button
-            onClick={() => setShowEmbed(true)}
-            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border bg-muted hover:bg-accent text-foreground transition-all leading-none shadow-sm h-8 md:h-9 flex-shrink-0 cursor-pointer"
-            title="Embed Wheel"
-          >
-            <Code2 size={16} />
-            <span className="text-sm font-medium">Embed</span>
-          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="More wheel actions"
+                title="More"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted/60 hover:text-foreground active:scale-95 touch-manipulation"
+              >
+                <MoreHorizontal size={21} strokeWidth={1.8} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48 p-2">
+              <QuickSaveButton
+                entityType={wheelEntityType}
+                entityId={wheelId}
+                itemTitle={wheelTitle}
+                itemSlug={wheelSlug || wheelId}
+                variant="button"
+                showText
+                className="w-full justify-start"
+              />
+              <DropdownMenuItem onSelect={() => setShowEmbed(true)}>
+                <Code2 size={15} className="mr-2" />
+                <span>Embed wheel</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 

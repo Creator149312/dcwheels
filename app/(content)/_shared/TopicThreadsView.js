@@ -5,6 +5,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useSession } from "next-auth/react";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
+import { usePostComposer } from "@app/PostComposerProvider";
 import { useEntityTracking } from "@components/EntityTrackingProvider";
 import TrackQuickButton from "@components/TrackQuickButton";
 import AddToListButton from "@components/AddToListButton";
@@ -27,11 +28,56 @@ import {
   Check,
   Filter,
   X,
+  Swords,
 } from "lucide-react";
 
 const QuickRateModal = dynamic(() => import("@components/QuickRateModal"), {
   ssr: false,
 });
+
+const MatchupPickerModal = dynamic(() => import("@components/MatchupPickerModal"), {
+  ssr: false,
+});
+
+const MATCHUP_PROMPTS_BY_TYPE = {
+  character: ["Who wins in a 1v1?", "Better written?", "Who's stronger?"],
+  default: ["Which is better?", "Keep one, erase the other", "Better rewatch?"],
+};
+
+function buildMatchupComposerPayload(topicA, topicB) {
+  const typeKey = String(topicA?.type || "anime").toLowerCase();
+  const bothHaveImages = Boolean(topicA?.cover && topicB?.cover);
+  const topicAId = String(topicA?._id || topicA?.id || "");
+  const topicBId = String(topicB?._id || topicB?.id || "");
+
+  return {
+    initialMode: "poll",
+    lockPoll: true,
+    defaultTag: topicA?.title || "",
+    contentRef: {
+      type: typeKey,
+      topicPageId: topicAId,
+      externalId: String(topicA?.relatedId || topicAId),
+      slug: topicA?.slug || "",
+      title: topicA?.title || "",
+      image: topicA?.cover || null,
+    },
+    initialPollOptions: [
+      {
+        text: String(topicA?.title || "").slice(0, 65),
+        image: bothHaveImages ? topicA.cover : null,
+        topicPageId: topicAId,
+      },
+      {
+        text: String(topicB?.title || "").slice(0, 65),
+        image: bothHaveImages ? topicB.cover : null,
+        topicPageId: topicBId,
+      },
+    ],
+    matchupPromptChips:
+      MATCHUP_PROMPTS_BY_TYPE[typeKey] || MATCHUP_PROMPTS_BY_TYPE.default,
+  };
+}
 
 const TYPE_ICONS = {
   anime: Tv,
@@ -67,6 +113,7 @@ function cleanDescription(text = "") {
 export function TopicPageHeader({ topic, communitySlot = null }) {
   const { status: authStatus } = useSession();
   const openLoginPrompt = useLoginPrompt();
+  const openPostComposer = usePostComposer();
   const ctx = useEntityTracking();
   const userRating = ctx?.userRating;
   const setUserRating = ctx?.setUserRating;
@@ -74,6 +121,7 @@ export function TopicPageHeader({ topic, communitySlot = null }) {
   const [expanded, setExpanded] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [openRate, setOpenRate] = useState(false);
+  const [openMatchupPicker, setOpenMatchupPicker] = useState(false);
   const menuRef = useRef(null);
 
   useEffect(() => {
@@ -251,6 +299,17 @@ export function TopicPageHeader({ topic, communitySlot = null }) {
                 <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                   Create
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setOpenMatchupPicker(true);
+                  }}
+                  className="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-semibold hover:bg-muted transition-colors text-left"
+                >
+                  <Swords size={15} className="text-muted-foreground" />
+                  <span>Create Matchup</span>
+                </button>
                 <Link
                   href={`/wheels/create?${createQuery}`}
                   onClick={() => setMenuOpen(false)}
@@ -321,6 +380,17 @@ export function TopicPageHeader({ topic, communitySlot = null }) {
           onRated={(score) => setUserRating?.(score)}
         />
       )}
+
+      {openMatchupPicker && (
+        <MatchupPickerModal
+          open={openMatchupPicker}
+          onClose={() => setOpenMatchupPicker(false)}
+          topicA={topic}
+          onSelectOpponent={(topicB) => {
+            openPostComposer(buildMatchupComposerPayload(topic, topicB));
+          }}
+        />
+      )}
     </header>
   );
 }
@@ -337,8 +407,19 @@ export function TopicFeedShell({
   initialCursor = null,
   relatedPages = [],
 }) {
-  const [sortTab, setSortTab] = useState("top"); // "top" | "recent"
+  const openPostComposer = usePostComposer();
   const [docFilter, setDocFilter] = useState("post,wheel,list");
+  const [openMatchupPicker, setOpenMatchupPicker] = useState(false);
+
+  const topicAForMatchup = {
+    _id: String(topicPageId || ""),
+    id: String(topicPageId || ""),
+    relatedId: String(relatedId || topicPageId || ""),
+    type,
+    title: displayTitle,
+    slug,
+    cover: cover || null,
+  };
 
   const activeFilterLabel =
     docFilter !== "post,wheel,list"
@@ -347,38 +428,6 @@ export function TopicFeedShell({
 
   return (
     <div className="rounded-t-2xl sm:rounded-2xl border border-border/70 bg-card/30 overflow-hidden">
-      {/* Threads-style Top / Recent Tabs */}
-      <div className="grid grid-cols-2 border-b border-border/70">
-        <button
-          type="button"
-          onClick={() => setSortTab("top")}
-          className={`py-3 text-sm font-semibold transition-colors relative ${
-            sortTab === "top"
-              ? "text-foreground"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          Top
-          {sortTab === "top" && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-foreground rounded-full" />
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => setSortTab("recent")}
-          className={`py-3 text-sm font-semibold transition-colors relative ${
-            sortTab === "recent"
-              ? "text-foreground"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          Recent
-          {sortTab === "recent" && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-foreground rounded-full" />
-          )}
-        </button>
-      </div>
-
       {/* Inline Quick Composer row ("Post about ...") */}
       <div className="border-b border-border/60">
         <CreatePostTeaser
@@ -398,6 +447,34 @@ export function TopicFeedShell({
           }
         />
       </div>
+
+      {/* Low-noise monochrome VS Matchup shortcut */}
+      {topicPageId && (
+        <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/20 px-4 py-2">
+          <span className="truncate text-xs sm:text-sm text-muted-foreground">
+            Pit <span className="font-medium text-foreground">{displayTitle}</span> against another...
+          </span>
+          <button
+            type="button"
+            onClick={() => setOpenMatchupPicker(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-foreground hover:bg-muted transition-colors active:scale-95"
+          >
+            <Swords size={13} />
+            <span>Matchup</span>
+          </button>
+        </div>
+      )}
+
+      {openMatchupPicker && (
+        <MatchupPickerModal
+          open={openMatchupPicker}
+          onClose={() => setOpenMatchupPicker(false)}
+          topicA={topicAForMatchup}
+          onSelectOpponent={(topicB) => {
+            openPostComposer(buildMatchupComposerPayload(topicAForMatchup, topicB));
+          }}
+        />
+      )}
 
       {activeFilterLabel && (
         <div className="px-4 pt-3 flex items-center gap-2">
@@ -419,9 +496,9 @@ export function TopicFeedShell({
       {/* Feed Stream */}
       <div className="w-full">
         <InfiniteFeedStream
-          key={`${type}-${topicPageId || relatedId || tag}-${sortTab}-${docFilter}`}
-          initialItems={sortTab === "top" && docFilter === "post,wheel,list" ? initialFeed : []}
-          initialNextCursor={sortTab === "top" && docFilter === "post,wheel,list" ? initialCursor : null}
+          key={`${type}-${topicPageId || relatedId || tag}-${docFilter}`}
+          initialItems={docFilter === "post,wheel,list" ? initialFeed : []}
+          initialNextCursor={docFilter === "post,wheel,list" ? initialCursor : null}
           type={type}
           externalId={relatedId}
           topicPageId={topicPageId}
@@ -429,7 +506,6 @@ export function TopicFeedShell({
           relatedPages={relatedPages}
           currentContextId={relatedId}
           docType={docFilter}
-          sort={sortTab === "recent" ? "recent" : ""}
         />
       </div>
     </div>

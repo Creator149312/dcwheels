@@ -174,7 +174,7 @@ export default function TierBoard({
             }
           }
         }}
-        className={`relative group/card flex-shrink-0 ${isCarouselCard ? "w-[68px] md:w-[84px] snap-start" : "w-[52px] sm:w-24"} aspect-[3/4] rounded-xl overflow-hidden bg-card border shadow-xs transition-all select-none touch-manipulation ${
+        className={`relative group/card flex-shrink-0 ${isCarouselCard ? "w-[80px] md:w-[96px] snap-start" : "w-[72px] sm:w-[104px] md:w-[112px]"} aspect-[3/4] rounded-xl overflow-hidden bg-card border shadow-xs transition-all select-none touch-manipulation ${
           isSelected
             ? "ring-2 ring-white border-white scale-95 z-20 shadow-md"
             : "border-border/80 hover:border-primary/50"
@@ -186,7 +186,7 @@ export default function TierBoard({
             src={thumbnail}
             alt={title}
             onError={() => handleImageError(itemIdStr)}
-            className="w-full h-full object-cover group-hover/card:scale-105 transition-transform duration-300 pointer-events-none"
+            className="w-full h-full object-cover object-[50%_20%] group-hover/card:scale-105 transition-transform duration-300 pointer-events-none"
             loading="lazy"
           />
         ) : (
@@ -239,7 +239,7 @@ export default function TierBoard({
             >
               {/* Left Header Tag */}
               <div
-                className="w-16 sm:w-28 md:w-32 flex-shrink-0 flex flex-col items-center justify-center p-0.5 sm:p-1 text-white font-black text-xs sm:text-2xl text-center select-none shadow-inner"
+                className="w-12 sm:w-24 md:w-28 flex-shrink-0 flex flex-col items-center justify-center p-0.5 sm:p-1 text-white font-black text-xs sm:text-2xl text-center select-none shadow-inner"
                 style={{ backgroundColor: tier.color }}
               >
                 <span className="drop-shadow-sm">{tier.label}</span>
@@ -263,7 +263,7 @@ export default function TierBoard({
 
               {/* Items Container for this Tier */}
               <div
-                className={`flex-1 p-0.5 sm:p-1 flex flex-wrap gap-1 items-center min-h-[48px] sm:min-h-[56px] transition-colors ${
+                className={`flex-1 p-1 sm:p-1.5 flex flex-wrap gap-1.5 items-center min-h-[48px] sm:min-h-[56px] transition-colors ${
                   selectedItemId
                     ? "bg-primary/[0.04] cursor-pointer ring-1 ring-inset ring-primary/20 hover:bg-primary/[0.08]"
                     : "bg-muted/10"

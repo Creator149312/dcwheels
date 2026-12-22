@@ -26,6 +26,11 @@ const pollOptionSchema = new Schema({
     type: String,
     default: null,
   },
+  topicPageId: {
+    type: Schema.Types.ObjectId,
+    ref: "TopicPage",
+    default: null,
+  },
   // Poll option image variants: sm=240px, md=480px. Legacy fallback to `image`.
   imageVariants: {
     sm: { type: String, default: null },
