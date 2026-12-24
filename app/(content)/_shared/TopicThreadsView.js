@@ -202,49 +202,56 @@ export function TopicPageHeader({ topic, communitySlot = null }) {
             )}
           </div>
 
-          <div className="min-w-0 pt-0.5">
+          <div className="min-w-0 flex-1 pt-0.5">
             <h1 className="text-base sm:text-lg font-extrabold text-foreground leading-snug">
               {topic.title}
             </h1>
 
-            {/* Compact subtitle row (Year, Studio, Rating, Worth It) */}
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
-              <span className="uppercase font-bold tracking-wider text-[10px] text-primary bg-primary/10 px-1.5 py-0.5 rounded">
+            {/* Line 1: Type badge + Year / Studio / Platform */}
+            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs sm:text-[13px] text-muted-foreground">
+              <span className="uppercase font-bold tracking-wider text-[10px] text-foreground/80 bg-foreground/[0.08] px-1.5 py-0.5 rounded">
                 {type}
               </span>
               {subInfoParts.map((part) => (
-                <span key={part} className="truncate max-w-[150px]">
-                  • {part}
+                <span key={part} className="inline-flex items-center gap-1.5 min-w-0">
+                  <span aria-hidden="true" className="opacity-45">·</span>
+                  <span className="truncate max-w-[165px] sm:max-w-[220px]">{part}</span>
                 </span>
               ))}
-              {avgScore && (
-                <span className="inline-flex items-center gap-1 font-semibold text-foreground">
-                  • <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
-                  {avgScore}
-                </span>
-              )}
-              {worthItPct !== null && (
-                <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
-                  • <ThumbsUp className="w-3 h-3" />
-                  {worthItPct}% Worth It
-                </span>
-              )}
             </div>
 
-            {communitySlot && <div className="mt-1.5">{communitySlot}</div>}
+            {/* Line 2: Clean inline stats (Rating & Worth It) */}
+            {(avgScore || worthItPct !== null) && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-[13px]">
+                {avgScore && (
+                  <span className="inline-flex items-center gap-1 font-semibold text-foreground">
+                    <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+                    {avgScore}
+                  </span>
+                )}
+                {worthItPct !== null && (
+                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
+                    <ThumbsUp className="w-3 h-3" />
+                    {worthItPct}% Worth It
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Right: Primary Status Action + (...) Menu */}
+        {/* Right: Primary Status Action (desktop) + (...) Menu */}
         <div className="flex items-center gap-2 shrink-0 pt-0.5">
-          <TrackQuickButton
-            type={type}
-            entityId={entityId}
-            name={topic.title}
-            slug={topic.slug}
-            image={topic.cover || ""}
-            size="compact"
-          />
+          <div className="hidden sm:block">
+            <TrackQuickButton
+              type={type}
+              entityId={entityId}
+              name={topic.title}
+              slug={topic.slug}
+              image={topic.cover || ""}
+              size="compact"
+            />
+          </div>
 
           <div ref={menuRef} className="relative">
             <button
@@ -340,6 +347,21 @@ export function TopicPageHeader({ topic, communitySlot = null }) {
             )}
           </div>
         </div>
+      </div>
+
+      {/* Mobile Primary Action + Community Pill Row (Desktop shows Community Pill only) */}
+      <div className={`mt-3 flex flex-wrap items-center gap-2 ${communitySlot ? "" : "sm:hidden"}`}>
+        <div className="sm:hidden">
+          <TrackQuickButton
+            type={type}
+            entityId={entityId}
+            name={topic.title}
+            slug={topic.slug}
+            image={topic.cover || ""}
+            size="compact"
+          />
+        </div>
+        {communitySlot}
       </div>
 
       {/* Expandable SEO-friendly Synopsis */}

@@ -27,6 +27,9 @@ const CommentSchema = new Schema(
     // The actual comment text
     text: { type: String, required: true, trim: true, maxlength: 400 },
 
+    // Write-time context snapshot (e.g. "Spun: Itachi" or "Picked Madara")
+    contextBadge: { type: String, default: null, trim: true, maxlength: 80 },
+
     // Optional: for threaded replies
     parentCommentId: {
       type: mongoose.Schema.Types.ObjectId,

@@ -99,7 +99,7 @@ function SubjectCarousel({ subjects = [] }) {
         aria-expanded={expanded}
         className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/70 px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:border-primary/40 hover:text-foreground transition-colors"
       >
-        <span>Browse subjects · {subjects.length}</span>
+        <span>Top subjects · {subjects.length}</span>
         <ChevronDown
           size={14}
           className={`transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}

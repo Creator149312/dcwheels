@@ -8,7 +8,6 @@ import dynamic from "next/dynamic";
 import WheelInfoStatic from "@components/WheelInfoStatic";
 import Description from "@components/description/Description";
 import UniversalCommentsSection from "@components/UniversalCommentsSection";
-import SidebarDiscovery from "@components/SidebarDiscovery";
 import { getWheelUrl, parseWheelSlugId } from "@utils/UrlHandler";
 import { connectMongoDB } from "@/lib/mongodb";
 import { isWheelAdEligible } from "@/lib/adEligibility";
@@ -20,8 +19,10 @@ import ViewTracker from "@components/ViewTracker";
 import {
   SuspendedInfoActions,
   SuspendedHubFeed,
+  SuspendedRelatedWheelsSidebar,
   InfoActionsSkeleton,
   HubFeedSkeleton,
+  RelatedWheelsSidebarSkeleton,
 } from "@components/WheelPageSections";
 
 // AdsUnit has no SEO value so ssr:false removes it from the HTML entirely.
@@ -262,7 +263,9 @@ export default async function UnifiedWheelPage({ params }) {
   const wheelIdStr = wheel._id.toString();
   const resolvedDocs = pageData._relatedTopicDocs || { direct: [], secondary: [] };
   const displayTopics = resolvedDocs.direct || [];
-  const sidebarTopics = [...displayTopics, ...(resolvedDocs.secondary || [])];
+  const wheelTopicPageId = pageData.wheel.topicPage?._id || null;
+  const wheelCommunityId = pageData.wheel.communityId ? String(pageData.wheel.communityId) : null;
+  const hubTitle = pageData.wheel.topicPage?.title || pageData.wheel.communityName || "";
 
   // ── LCP Optimization: Preload the critical above-the-fold pointer asset ──
   // Hoisted into document <head> via React 19 / Next.js resource hints.
@@ -299,11 +302,22 @@ export default async function UnifiedWheelPage({ params }) {
             wheelPreview={pageData.wheel.wheelPreview}
             wheelSlug={pageData.wheel.slug || urlSlugSuffix}
             wheelTopicPage={pageData.wheel.topicPage}
-            wheelCommunityId={pageData.wheel.communityId ? String(pageData.wheel.communityId) : null}
+            wheelCommunityId={wheelCommunityId}
             wheelCommunityName={pageData.wheel.communityName}
             wheelCommunitySlug={pageData.wheel.communitySlug}
             wheelIsPublic={pageData.wheel.isPublic !== false}
-            relatedWheelsSlot={<SidebarDiscovery initialTopics={sidebarTopics} isTrending={false} />}
+            relatedWheelsSlot={
+              <Suspense fallback={<RelatedWheelsSidebarSkeleton />}>
+                <SuspendedRelatedWheelsSidebar
+                  currentWheelId={wheelIdStr}
+                  topicPage={pageData.wheel.topicPage}
+                  communityId={wheelCommunityId}
+                  communityName={pageData.wheel.communityName}
+                  communitySlug={pageData.wheel.communitySlug}
+                  tags={pageData.wheel.tags}
+                />
+              </Suspense>
+            }
             wheelId={wheelIdStr}
           />
         </Suspense>
@@ -347,6 +361,9 @@ export default async function UnifiedWheelPage({ params }) {
       <div className="flex justify-center px-0 sm:px-4">
         <Suspense fallback={<HubFeedSkeleton />}>
           <SuspendedHubFeed
+            topicPageId={wheelTopicPageId}
+            communityId={wheelCommunityId}
+            hubTitle={hubTitle}
             tags={pageData.wheel.tags}
             currentWheelId={wheelIdStr}
           />

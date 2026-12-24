@@ -2,7 +2,7 @@ import { cache } from "react";
 import { notFound, permanentRedirect } from "next/navigation";
 import { connectMongoDB } from "@lib/mongodb";
 import Community from "@models/community";
-import { getSubjectsForCommunity } from "@lib/communitySubjects";
+import { getTopSubjectsForCommunity } from "@lib/communitySubjects";
 import { getTopicPagePath, getTopicPageTitle, normalizeCommunitySlug } from "@lib/communityUtils.mjs";
 import CommunityHubClient from "@components/communities/CommunityHubClient";
 import Follow from "@models/follow";
@@ -47,11 +47,13 @@ export default async function CommunityPage({ params }) {
   const normalizedSlug = normalizeCommunitySlug(slug);
   if (normalizedSlug !== community.slug) permanentRedirect(`/c/${community.slug}`);
 
-  const subjects = await getSubjectsForCommunity(community._id);
-  const followerCount = await Follow.countDocuments({
-    entityType: "community",
-    entityId: community._id,
-  });
+  const [subjects, followerCount] = await Promise.all([
+    getTopSubjectsForCommunity(community._id, 10, community.categories),
+    Follow.countDocuments({
+      entityType: "community",
+      entityId: community._id,
+    }),
+  ]);
   const linkedSubjects = subjects
     .map((subject) => {
       const path = getTopicPagePath(subject);

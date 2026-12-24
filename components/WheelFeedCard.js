@@ -6,16 +6,16 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
-import { usePostComposer } from "@app/PostComposerProvider";
 import { timeAgo } from "@utils/HelperFunctions";
 import {
+  Check,
   ChevronRight,
   Disc3,
   ExternalLink,
   Loader2,
   MessageCircle,
-  PenSquare,
   Play,
+  Send,
   Users,
 } from "lucide-react";
 import toast from "react-hot-toast";
@@ -25,6 +25,7 @@ import ReactionButton from "@components/ReactionButton";
 import SharePopup from "@components/SharePopup";
 import QuoteRemixMenu from "@components/QuoteRemixMenu";
 import { IMAGE_ONLY_RESULT_LABEL } from "@lib/wheelResult";
+import { MAX_COMMENT_LENGTH } from "@lib/commentText";
 
 const WHEEL_RING_BACKGROUND =
   "conic-gradient(#f4f4f5 0deg 24deg, #71717a 24deg 36deg, #d4d4d8 36deg 60deg, #52525b 60deg 72deg, #f4f4f5 72deg 96deg, #71717a 96deg 108deg, #d4d4d8 108deg 132deg, #52525b 132deg 144deg, #f4f4f5 144deg 168deg, #71717a 168deg 180deg, #d4d4d8 180deg 204deg, #52525b 204deg 216deg, #f4f4f5 216deg 240deg, #71717a 240deg 252deg, #d4d4d8 252deg 276deg, #52525b 276deg 288deg, #f4f4f5 288deg 312deg, #71717a 312deg 324deg, #d4d4d8 324deg 348deg, #52525b 348deg 360deg)";
@@ -41,24 +42,44 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
   const router = useRouter();
   const { data: session } = useSession();
   const openLoginPrompt = useLoginPrompt();
-  const openPostComposer = usePostComposer();
   const [isHidden, setIsHidden] = useState(false);
   const [spinResult, setSpinResult] = useState(null);
   const [isSpinning, setIsSpinning] = useState(false);
   const [tickerIndex, setTickerIndex] = useState(0);
   const [spinCount, setSpinCount] = useState(Number(wheel.spinCount) || 0);
+  const [commentCount, setCommentCount] = useState(Number(wheel.commentCount) || 0);
+  const [showCommentInput, setShowCommentInput] = useState(false);
+  const [commentText, setCommentText] = useState("");
+  const [isCommenting, setIsCommenting] = useState(false);
+  const [commentError, setCommentError] = useState("");
+  const [commentPosted, setCommentPosted] = useState(false);
   const [brokenImageUrls, setBrokenImageUrls] = useState([]);
   const tickerRef = useRef(null);
   const spinLockRef = useRef(false);
   const abortControllerRef = useRef(null);
+  const commentInputRef = useRef(null);
 
   useEffect(() => {
     setSpinResult(null);
     setIsSpinning(false);
     spinLockRef.current = false;
     setSpinCount(Number(wheel.spinCount) || 0);
+    setCommentCount(Number(wheel.commentCount) || 0);
+    setShowCommentInput(false);
+    setCommentText("");
+    setCommentError("");
+    setCommentPosted(false);
     setBrokenImageUrls([]);
-  }, [wheel._id, wheel.spinCount]);
+  }, [wheel._id, wheel.spinCount, wheel.commentCount]);
+
+  useEffect(() => {
+    if (showCommentInput && commentInputRef.current) {
+      const input = commentInputRef.current;
+      input.focus();
+      const len = input.value.length;
+      input.setSelectionRange(len, len);
+    }
+  }, [showCommentInput]);
 
   useEffect(() => () => {
     if (tickerRef.current) clearInterval(tickerRef.current);
@@ -115,6 +136,10 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
 
     spinLockRef.current = true;
     setSpinResult(null);
+    setShowCommentInput(false);
+    setCommentText("");
+    setCommentError("");
+    setCommentPosted(false);
     setTickerIndex(0);
     setIsSpinning(true);
     const controller = new AbortController();
@@ -157,33 +182,60 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
     }
   };
 
-  const postSpin = () => {
-    if (!spinResult) return;
+  const handleOpenComment = () => {
+    if (!spinResult || !canLinkWheel) return;
+    if (!session) {
+      openLoginPrompt?.();
+      return;
+    }
+    setCommentError("");
+    const label =
+      spinResult.resultLabel && spinResult.resultLabel !== IMAGE_ONLY_RESULT_LABEL
+        ? String(spinResult.resultLabel).trim()
+        : "";
+    setCommentText(label ? `I got ${label}` : "");
+    setShowCommentInput(true);
+  };
+
+  const handleQuickCommentSubmit = async (e) => {
+    e.preventDefault();
+    const trimmed = commentText.trim();
+    if (!trimmed || isCommenting || !canLinkWheel || !wheelId) return;
+
     if (!session) {
       openLoginPrompt?.();
       return;
     }
 
-    const contentRef = canLinkWheel
-      ? {
-          type: "wheel",
-          externalId: wheelId,
-          slug: wheel.slug || "",
-          title: wheel.title || "Wheel",
-          image: wheel.wheelPreview || "",
-        }
-      : null;
-    openPostComposer({
-      initialText: "",
-      contentRef,
-      wheelResult: {
-        ...spinResult,
-        ...(!canLinkWheel ? { wheelTitle: wheel.title || "Wheel" } : {}),
-      },
-      communityId: wheel.communityId ? String(wheel.communityId) : undefined,
-      communityName: wheel.community?.name || "",
-      communitySlug: wheel.community?.slug || "",
-    });
+    try {
+      setIsCommenting(true);
+      setCommentError("");
+
+      const res = await fetch("/api/comments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          entityType: "wheel",
+          entityId: wheelId,
+          text: trimmed,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCommentError(data?.error || "Could not post comment. Try again.");
+        return;
+      }
+
+      setCommentCount((prev) => prev + 1);
+      setCommentText("");
+      setShowCommentInput(false);
+      setCommentPosted(true);
+    } catch {
+      setCommentError("Network error. Please try again.");
+    } finally {
+      setIsCommenting(false);
+    }
   };
 
   const markImageFailed = (url) => {
@@ -490,6 +542,35 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
                   1 of {formatCount(spinResult.sliceCount || optionCount)}
                 </span>
               </div>
+              {canLinkWheel && showCommentInput && (
+                <form onSubmit={handleQuickCommentSubmit} className="mt-3 space-y-1.5">
+                  <div className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/25 p-1 focus-within:border-white/40">
+                    <input
+                      ref={commentInputRef}
+                      type="text"
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                      maxLength={MAX_COMMENT_LENGTH}
+                      disabled={isCommenting}
+                      placeholder="Share what you got..."
+                      className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!commentText.trim() || isCommenting}
+                      className="flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg bg-white px-3 text-xs font-bold text-[#09090B] transition hover:bg-zinc-200 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+                      aria-label="Send comment"
+                    >
+                      <Send size={13} />
+                      <span>{isCommenting ? "..." : "Send"}</span>
+                    </button>
+                  </div>
+                  {commentError && (
+                    <p className="px-1 text-xs text-destructive">{commentError}</p>
+                  )}
+                </form>
+              )}
+
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Link
                   href={wheelUrl}
@@ -498,14 +579,31 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
                   <ExternalLink className="h-3.5 w-3.5" />
                   Open wheel
                 </Link>
-                <button
-                  type="button"
-                  onClick={postSpin}
-                  className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white px-3.5 text-[13px] font-bold text-[#09090B] transition hover:bg-zinc-200"
-                >
-                  <PenSquare className="h-3.5 w-3.5" />
-                  Post spin
-                </button>
+                {canLinkWheel && (
+                  commentPosted ? (
+                    <Link
+                      href={wheelUrl}
+                      onClick={() => {
+                        try {
+                          sessionStorage.setItem("sp_focus_comment", String(wheel._id || wheel.id));
+                        } catch {}
+                      }}
+                      className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3.5 text-[13px] font-semibold text-foreground transition hover:bg-white/15"
+                    >
+                      <Check className="h-3.5 w-3.5 text-emerald-500" />
+                      Commented · View
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleOpenComment}
+                      className="ml-auto inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-white px-3.5 text-[13px] font-bold text-[#09090B] transition hover:bg-zinc-200 active:scale-95"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      Comment
+                    </button>
+                  )
+                )}
               </div>
             </div>
           )}
@@ -533,14 +631,14 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
                 sessionStorage.setItem("sp_focus_comment", String(wheel._id || wheel.id));
               } catch {}
             }}
-            aria-label={wheel.commentCount > 0 ? `${wheel.commentCount} comments` : "Comment"}
+            aria-label={commentCount > 0 ? `${commentCount} comments` : "Comment"}
             title="Comment"
             className="relative inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-2.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/60 text-sm font-medium transition leading-none active:scale-95 touch-manipulation"
           >
             <MessageCircle size={20} strokeWidth={1.8} />
-            {wheel.commentCount > 0 && (
+            {commentCount > 0 && (
               <span className="text-[13px] font-semibold tabular-nums">
-                {wheel.commentCount}
+                {commentCount}
               </span>
             )}
           </Link>

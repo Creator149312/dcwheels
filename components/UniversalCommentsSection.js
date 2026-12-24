@@ -120,9 +120,26 @@ export default function UniversalCommentsSection({
       if (String(event.detail?.entityId) !== String(entityId)) return;
       setLocalCount(event.detail.count || 0);
     };
+    const handleExternalCommentCreated = (event) => {
+      const detail = event?.detail;
+      if (!detail?.comment?._id || String(detail.entityId) !== String(entityId)) return;
+      if (detail.entityType !== "wheel" && detail.entityType !== "uwheel") return;
+      setLocalCount((prev) => {
+        const next = prev + 1;
+        onCountChange?.(() => next);
+        window.dispatchEvent(new CustomEvent("wheel:comment-count-updated", {
+          detail: { entityId: String(entityId), count: next },
+        }));
+        return next;
+      });
+    };
     window.addEventListener("wheel:comment-count-updated", handleWheelCommentCount);
-    return () => window.removeEventListener("wheel:comment-count-updated", handleWheelCommentCount);
-  }, [entityId, entityType]);
+    window.addEventListener("comment:created", handleExternalCommentCreated);
+    return () => {
+      window.removeEventListener("wheel:comment-count-updated", handleWheelCommentCount);
+      window.removeEventListener("comment:created", handleExternalCommentCreated);
+    };
+  }, [entityId, entityType, onCountChange]);
 
   useEffect(() => {
     if (entityType !== "list") return;

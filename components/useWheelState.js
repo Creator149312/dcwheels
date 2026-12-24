@@ -228,7 +228,7 @@ export function useWheelState({ newSegments, wheelPresetSettings, wheelTypeProp 
       html.current = segmentsToHTMLTxt(nextSegData);
     }
 
-    return { winnerSeg: selected.seg, prizeIdx: targetSliceIdx };
+    return { winnerSeg, prizeIdx: targetSliceIdx };
   };
 
   const handleSpinClick = () => {

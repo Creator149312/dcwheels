@@ -1,17 +1,17 @@
 "use client";
-import { useEffect, useState, useContext } from "react";
+import { useEffect, useState, useContext, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useSession } from "next-auth/react";
 import { SegmentsContext } from "@app/SegmentsContext";
 import { useLoginPrompt } from "@app/LoginPromptProvider";
-import { usePostComposer } from "@app/PostComposerProvider";
 import { segmentsToHTMLTxt } from "@utils/HelperFunctions";
 import MCQQuestion from "@components/MCQQuestion";
 import ShareableResultCard from "./ShareableResultCard";
 import AddToListButton from "./AddToListButton";
 import { getWheelUrl } from "@utils/UrlHandler";
 import { IMAGE_ONLY_RESULT_LABEL } from "@lib/wheelResult";
-import { Share2, PenSquare, ExternalLink, X } from "lucide-react";
+import { MAX_COMMENT_LENGTH } from "@lib/commentText";
+import { Share2, MessageCircle, ExternalLink, X, Send, Check } from "lucide-react";
 
 // Map entity type → action-specific CTA label so the button reads naturally
 // for the content category the wheel is about.
@@ -47,26 +47,19 @@ const WinnerPopup = ({
   const { html, wheelData, wheelTitle: contextWheelTitle } = useContext(SegmentsContext);
   const { status } = useSession();
   const openLoginPrompt = useLoginPrompt();
-  const openPostComposer = usePostComposer();
   const [showShareCard, setShowShareCard] = useState(false);
-  const [isPosting, setIsPosting] = useState(false);
+  const [showCommentInput, setShowCommentInput] = useState(false);
+  const [commentText, setCommentText] = useState("");
+  const [isCommenting, setIsCommenting] = useState(false);
+  const [commentError, setCommentError] = useState("");
+  const [commentPosted, setCommentPosted] = useState(false);
   const [winnerImageFailed, setWinnerImageFailed] = useState(false);
+  const commentInputRef = useRef(null);
   const effectiveWheelId = wheelId || wheelData?._id || "";
   const effectiveWheelSlug = wheelSlugProp || wheelData?.slug || "";
+  const canCommentOnWheel = Boolean(effectiveWheelId) && wheelIsPublic !== false;
   const resolvedWheelTitle =
     wheelTitleProp || contextWheelTitle || wheelData?.title || "My wheel";
-  const totalVisibleSegments =
-    segData?.filter((segment) => segment?.visible !== false)?.length || 0;
-  const topicPageTitle =
-    typeof wheelTopicPage?.title === "string"
-      ? wheelTopicPage.title
-      : wheelTopicPage?.title?.english ||
-        wheelTopicPage?.title?.romaji ||
-        wheelTopicPage?.title?.original ||
-        wheelTopicPage?.title?.localized ||
-        wheelTopicPage?.title?.default ||
-        wheelTopicPage?.slug ||
-        "";
 
   useEffect(() => {
     setMounted(true);
@@ -74,7 +67,20 @@ const WinnerPopup = ({
 
   useEffect(() => {
     setWinnerImageFailed(false);
-  }, [winner?.image]);
+    setShowCommentInput(false);
+    setCommentText("");
+    setCommentError("");
+    setCommentPosted(false);
+  }, [winner]);
+
+  useEffect(() => {
+    if (showCommentInput && commentInputRef.current) {
+      const input = commentInputRef.current;
+      input.focus();
+      const len = input.value.length;
+      input.setSelectionRange(len, len);
+    }
+  }, [showCommentInput]);
 
   // Get the winning segment's color for visual sync
   const segmentColor =
@@ -111,81 +117,73 @@ const WinnerPopup = ({
     return () => clearTimeout(timeoutId);
   }, [winner, mustSpin, setShowCelebration]);
 
-  // Post a structured result embed; generated artwork is reserved for external sharing.
-  const shareAsPost = async () => {
+  const handleOpenComment = () => {
+    if (status !== "authenticated") {
+      openLoginPrompt?.();
+      return;
+    }
+    setCommentError("");
+    const winnerLabel = formatWinnerText(winner);
+    setCommentText(winnerLabel ? `I got ${winnerLabel}` : "");
+    setShowCommentInput(true);
+  };
+
+  const handleQuickCommentSubmit = async (e) => {
+    e.preventDefault();
+    const trimmed = commentText.trim();
+    if (!trimmed || isCommenting || !canCommentOnWheel) return;
+
     if (status !== "authenticated") {
       openLoginPrompt?.();
       return;
     }
 
     try {
-      setIsPosting(true);
+      setIsCommenting(true);
+      setCommentError("");
 
-      const winnerText = winner?.text || String(winner);
-      const winnerImage = winner?.image || "";
-      const entityType = winner?.entityType || winner?.payload?.entityType || "";
-      const entityId =
-        winner?.entityId != null
-          ? String(winner.entityId)
-          : winner?.payload?.entityId != null
-          ? String(winner.payload.entityId)
-          : "";
-      const entitySlug = winner?.slug || winner?.payload?.slug || "";
-
-      const canLinkWheel = Boolean(effectiveWheelId) && wheelIsPublic !== false;
-      const primaryContentRef = canLinkWheel
-        ? {
-            type: "wheel",
-            externalId: String(effectiveWheelId),
-            slug: effectiveWheelSlug || "",
-            title: resolvedWheelTitle || winnerText,
-            image: wheelPreview || wheelData?.wheelPreview || winnerImage || "",
-          }
-        : entityType && entityId
-        ? {
-            type: entityType,
-            externalId: entityId,
-            slug: entitySlug,
-            title: winnerText,
-            image: winnerImage,
-          }
-        : null;
-
-      const topicPageId =
-        wheelTopicPage?._id || wheelTopicPage?.id || wheelTopicPage?.topicPageId;
-      const initialEntities = topicPageId
-        ? [{
-            type: wheelTopicPage.type || "",
-            topicPageId: String(topicPageId),
-            externalId: String(wheelTopicPage.relatedId || topicPageId),
-            slug: wheelTopicPage.slug || "",
-            title: topicPageTitle || wheelTopicPage.slug || "Topic",
-            image: wheelTopicPage.cover || null,
-          }]
-        : [];
-      const wheelResult = {
-        resultLabel: formatWinnerText(winner) || IMAGE_ONLY_RESULT_LABEL,
-        resultImageUrl: winnerImage || null,
-        sliceColor: winnerColor,
-        sliceCount: totalVisibleSegments || null,
-        ...(!canLinkWheel && resolvedWheelTitle
-          ? { wheelTitle: resolvedWheelTitle }
-          : {}),
-      };
-
-      closePopup();
-      openPostComposer({
-        initialText: "",
-        contentRef: primaryContentRef,
-        wheelResult,
-        initialEntities,
-        communityId: initialEntities.length ? undefined : wheelCommunityId || undefined,
-        communityName: initialEntities.length ? "" : wheelCommunityName,
-        communitySlug: initialEntities.length ? "" : wheelCommunitySlug,
+      const res = await fetch("/api/comments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          entityType: "wheel",
+          entityId: String(effectiveWheelId),
+          text: trimmed,
+        }),
       });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCommentError(data?.error || "Could not post comment. Try again.");
+        return;
+      }
+
+      window.dispatchEvent(
+        new CustomEvent("comment:created", {
+          detail: {
+            entityType: "wheel",
+            entityId: String(effectiveWheelId),
+            comment: data,
+          },
+        })
+      );
+
+      setCommentText("");
+      setShowCommentInput(false);
+      setCommentPosted(true);
+    } catch {
+      setCommentError("Network error. Please try again.");
     } finally {
-      setIsPosting(false);
+      setIsCommenting(false);
     }
+  };
+
+  const handleViewComments = () => {
+    closePopup();
+    setTimeout(() => {
+      const el = document.getElementById("comments-section");
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
   };
 
   const removeWinner = (removeAll = false) => {
@@ -361,18 +359,61 @@ const WinnerPopup = ({
           {/* Action Area */}
           {winner?.type !== "quiz" && (
             <div className="space-y-2 pt-1">
+              {/* Inline Quick Comment composer */}
+              {canCommentOnWheel && showCommentInput && (
+                <form onSubmit={handleQuickCommentSubmit} className="space-y-1.5">
+                  <div className="flex items-center gap-1.5 rounded-xl border border-border/80 bg-muted/30 p-1 focus-within:border-foreground/40">
+                    <input
+                      ref={commentInputRef}
+                      type="text"
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                      maxLength={MAX_COMMENT_LENGTH}
+                      disabled={isCommenting}
+                      placeholder="Share what you got..."
+                      className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!commentText.trim() || isCommenting}
+                      className="flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg bg-foreground px-3 text-xs font-semibold text-background transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+                      aria-label="Send comment"
+                    >
+                      <Send size={13} />
+                      <span>{isCommenting ? "..." : "Send"}</span>
+                    </button>
+                  </div>
+                  {commentError && (
+                    <p className="px-1 text-xs text-destructive">{commentError}</p>
+                  )}
+                </form>
+              )}
+
               {/* Primary actions */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={shareAsPost}
-                  disabled={isPosting}
-                  className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-foreground px-3 text-xs font-semibold text-background shadow-xs transition-all active:scale-95 disabled:cursor-wait disabled:opacity-60"
-                  title="Post result to the feed"
-                >
-                  <PenSquare size={14} />
-                  <span className="truncate">{isPosting ? "Posting..." : "Post"}</span>
-                </button>
+              <div className={`grid gap-2 ${canCommentOnWheel ? "grid-cols-2" : "grid-cols-1"}`}>
+                {canCommentOnWheel && (
+                  commentPosted ? (
+                    <button
+                      type="button"
+                      onClick={handleViewComments}
+                      className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-border/80 bg-muted/50 px-3 text-xs font-semibold text-foreground shadow-xs transition-all hover:bg-muted active:scale-95"
+                      title="View your comment below"
+                    >
+                      <Check size={14} className="text-emerald-500" />
+                      <span className="truncate">Commented · View</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleOpenComment}
+                      className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-foreground px-3 text-xs font-semibold text-background shadow-xs transition-all active:scale-95"
+                      title="Comment your spin result on this wheel"
+                    >
+                      <MessageCircle size={14} />
+                      <span className="truncate">Comment</span>
+                    </button>
+                  )
+                )}
 
                 <button
                   type="button"

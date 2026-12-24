@@ -29,7 +29,11 @@ function createSnapshotFilter(doc, fields) {
   return filter;
 }
 
-async function backfillCollection(db, collectionName, { isPost = false, isList = false } = {}) {
+async function backfillCollection(
+  db,
+  collectionName,
+  { isPost = false, isList = false, isWheel = false } = {}
+) {
   const col = db.collection(collectionName);
   const snapshotFields = [
     "createdAt",
@@ -40,6 +44,18 @@ async function backfillCollection(db, collectionName, { isPost = false, isList =
     ...(isPost ? ["pollOptions"] : []),
     ...(isList ? ["forkCount"] : []),
   ];
+
+  const spinCountByWheelId = new Map();
+  if (isWheel) {
+    const analyticsCursor = db
+      .collection("wheelanalytics")
+      .find({}, { projection: { wheel: 1, spin_count: 1 } });
+    for await (const row of analyticsCursor) {
+      if (row?.wheel) {
+        spinCountByWheelId.set(String(row.wheel), Number(row.spin_count) || 0);
+      }
+    }
+  }
 
   for (let pass = 1; pass <= MAX_PASSES; pass += 1) {
     const cursor = col.find(
@@ -71,6 +87,7 @@ async function backfillCollection(db, collectionName, { isPost = false, isList =
         pollVotes: isPost ? sumPollVotes(doc.pollOptions) : 0,
         comments: doc.commentCount,
         listRemixes: isList ? doc.forkCount : 0,
+        spins: isWheel ? spinCountByWheelId.get(String(doc._id)) || 0 : 0,
       });
 
       ops.push({
@@ -105,7 +122,7 @@ async function run() {
   try {
     const db = mongoose.connection.db;
     await backfillCollection(db, "posts", { isPost: true });
-    await backfillCollection(db, "wheels");
+    await backfillCollection(db, "wheels", { isWheel: true });
     await backfillCollection(db, "unifiedlists", { isList: true });
     console.log("🎉 HotScore backfill complete!");
   } finally {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState, useCallback } from "react";
+import React, { useEffect, useRef, useState, useCallback, useMemo } from "react";
 
 // Font stack constant shared across pre-computation and canvas drawing
 const FONT_STACK = '"Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif';
@@ -148,7 +148,7 @@ export default function SpinWheelCanvas({
   }, [data]);
 
   // 3. Compute slice layout (weights, angles, colors, and static uniform font size)
-  const sliceLayout = useCallback(() => {
+  const sliceLayout = useMemo(() => {
     if (!Array.isArray(data) || data.length === 0) {
       return { totalWeight: 1, slices: [], uniformFontSize: fontSize };
     }
@@ -330,7 +330,9 @@ export default function SpinWheelCanvas({
     uniformFontSize = Math.max(8, Math.min(targetBaseFontSize, uniformFontSize));
 
     return { totalWeight, slices, uniformFontSize };
-  }, [data, backgroundColors, textColors, containerSize, innerRadius, fontSize, imagesLoadedVersion]);
+    // Image loads change available text/image layout without changing `data`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, backgroundColors, containerSize, innerRadius, fontSize, imagesLoadedVersion]);
 
   // 4. Pre-render Wheel onto an Offscreen Canvas Buffer
   // Rasterizes all slices, text, emojis, image posters, and rings ONCE per data/size update.
@@ -370,7 +372,7 @@ export default function SpinWheelCanvas({
     const radius = Math.max(10, size / 2 - padding);
     const innerRad = (radius * Math.max(0, Math.min(90, innerRadius))) / 100;
 
-    const { slices, uniformFontSize } = sliceLayout();
+    const { slices, uniformFontSize } = sliceLayout;
     if (slices.length === 0) {
       offCtx.restore();
       return offscreen;
@@ -553,7 +555,7 @@ export default function SpinWheelCanvas({
 
     offCtx.restore();
     return offscreen;
-  }, [containerSize, sliceLayout, innerRadius, fontSize, fontWeight, fontFamily, outerBorderWidth, outerBorderColor, innerBorderWidth, innerBorderColor, radiusLineWidth, radiusLineColor]);
+  }, [containerSize, sliceLayout, innerRadius, outerBorderWidth, outerBorderColor, innerBorderWidth, innerBorderColor, radiusLineWidth, radiusLineColor]);
 
   // 5. Blit Pre-rendered Wheel + Draw Pointer onto Main Display Canvas (60fps/120fps)
   const drawWheel = useCallback(() => {
@@ -657,6 +659,11 @@ export default function SpinWheelCanvas({
     ctx.restore();
   }, [containerSize, updateOffscreenWheel]);
 
+  const sliceLayoutRef = useRef(sliceLayout);
+  sliceLayoutRef.current = sliceLayout;
+  const drawWheelRef = useRef(drawWheel);
+  drawWheelRef.current = drawWheel;
+
   // Invalidate and re-render offscreen cache whenever layout, segments, or size change
   useEffect(() => {
     updateOffscreenWheel();
@@ -679,7 +686,7 @@ export default function SpinWheelCanvas({
     hasSpunRef.current = true;
     isSpinningRef.current = true;
 
-    const { slices } = sliceLayout();
+    const { slices } = sliceLayoutRef.current;
     if (slices.length === 0) {
       isSpinningRef.current = false;
       return;
@@ -788,7 +795,7 @@ export default function SpinWheelCanvas({
         }
       }
 
-      drawWheel();
+      drawWheelRef.current();
 
       if (progress < 1) {
         animFrameRef.current = requestAnimationFrame(step);
@@ -797,7 +804,7 @@ export default function SpinWheelCanvas({
         currentAngleRef.current = finalAngle % twoPi;
         flapperAngleRef.current = 0;
         flapperVelocityRef.current = 0;
-        drawWheel();
+        drawWheelRef.current();
         onStopSpinningRef.current?.();
       }
     };
@@ -809,7 +816,7 @@ export default function SpinWheelCanvas({
         cancelAnimationFrame(animFrameRef.current);
       }
     };
-  }, [mustStartSpinning, prizeNumber, sliceLayout, spinDuration, drawWheel]);
+  }, [mustStartSpinning, prizeNumber, spinDuration]);
 
   return (
     <div

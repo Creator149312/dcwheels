@@ -69,12 +69,20 @@ export default function CommentItem({
         </div>
 
         <div className="min-w-0">
-          <div className="flex items-center justify-between h-5">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[15px] font-semibold leading-[1.33] text-foreground">
+          <div className="flex items-center justify-between gap-2 min-h-5">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+              <span className="truncate text-[15px] font-semibold leading-[1.33] text-foreground">
                 {username}
               </span>
-              <span className="text-xs text-muted-foreground/60">
+              {!isDeleted && comment.contextBadge && (
+                <span
+                  title={comment.contextBadge}
+                  className="inline-flex max-w-[180px] shrink-0 items-center truncate rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 text-[11px] font-medium leading-none text-muted-foreground"
+                >
+                  {comment.contextBadge}
+                </span>
+              )}
+              <span className="shrink-0 text-xs text-muted-foreground/60">
                 {timeAgo(comment.createdAt)}
               </span>
             </div>

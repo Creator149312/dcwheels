@@ -190,7 +190,7 @@ function ListShelf({ list, currentCommunityId = null }) {
       {/* List Title & Description */}
       <div className="mb-3 px-4 sm:px-0">
         <Link href={listUrl} className="inline-flex items-center gap-2 flex-wrap group/title">
-          <h3 className="text-[15px] sm:text-base font-bold leading-snug text-foreground group-hover/title:text-primary line-clamp-2">
+          <h3 className="text-[15px] sm:text-base font-bold leading-snug text-foreground group-hover/title:underline line-clamp-2">
             {list.name || list.title || "Untitled List"}
           </h3>
           {list.format === "tiered" && (
@@ -255,8 +255,8 @@ function ListShelf({ list, currentCommunityId = null }) {
               href={listUrl}
               className="w-[142px] sm:w-[160px] flex-shrink-0 snap-start"
             >
-              <div className="aspect-[2/3] rounded-xl border border-primary/30 bg-primary/5 hover:bg-primary/10 transition-colors flex flex-col items-center justify-center p-4 text-center group">
-                <div className="w-10 h-10 rounded-full bg-primary/15 text-primary flex items-center justify-center mb-2 group-hover:scale-110 transition-transform">
+              <div className="aspect-[2/3] rounded-xl border border-border/70 bg-muted/30 hover:bg-muted/50 transition-colors flex flex-col items-center justify-center p-4 text-center group">
+                <div className="w-10 h-10 rounded-full bg-foreground/[0.08] text-foreground flex items-center justify-center mb-2 group-hover:scale-110 transition-transform">
                   <ArrowRight className="w-5 h-5" />
                 </div>
                 <span className="text-sm font-extrabold text-foreground">
@@ -273,7 +273,7 @@ function ListShelf({ list, currentCommunityId = null }) {
 
       {/* Footer: Unified Flat Action Bar + Contextual "Rank this" */}
       <div className="flex items-center justify-between gap-2 pt-2.5 mt-1 px-4 sm:px-0">
-        <div className="flex items-center gap-1.5 sm:gap-3 -ml-2.5">
+        <div className="flex items-center gap-1 sm:gap-2.5 -ml-2.5 min-w-0">
           <ReactionButton
             entityType="list"
             entityId={list.id || list._id}
@@ -330,7 +330,7 @@ function ListShelf({ list, currentCommunityId = null }) {
         <Link
           href={list.format === "tiered" ? `${listUrl}?view=tiered&mode=remix` : `${listUrl}?mode=content`}
           onClick={(e) => e.stopPropagation()}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 hover:bg-primary/15 text-primary border border-primary/20 text-[13px] font-bold transition-colors active:scale-95 shrink-0"
+          className="inline-flex items-center gap-1.5 rounded-full bg-foreground/[0.08] px-2.5 sm:px-3 py-1.5 text-xs font-bold text-foreground transition-colors hover:bg-foreground/[0.14] active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           title={list.format === "tiered" ? "Rank this list in your own tier board" : "Quick Pick from this list"}
         >
           {list.format === "tiered" ? <Trophy size={13} /> : <Zap size={13} />}

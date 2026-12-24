@@ -23,6 +23,32 @@ export default function CommentsPanel({
     if (visible) fetchTopLevelComments();
   }, [visible]);
 
+  useEffect(() => {
+    const handleExternalComment = (event) => {
+      const detail = event?.detail;
+      if (!detail?.comment?._id) return;
+      if (String(detail.entityId) !== String(entityId)) return;
+      const matchesWheel =
+        (entityType === "wheel" || entityType === "uwheel") &&
+        (detail.entityType === "wheel" || detail.entityType === "uwheel");
+      if (!matchesWheel && detail.entityType !== entityType) return;
+
+      mutationVersionRef.current += 1;
+      setComments((prev) => {
+        if (prev.some((c) => String(c._id) === String(detail.comment._id))) {
+          return prev;
+        }
+        return [
+          { ...detail.comment, replies: [], repliesLoaded: false, replyCount: 0 },
+          ...prev,
+        ];
+      });
+    };
+
+    window.addEventListener("comment:created", handleExternalComment);
+    return () => window.removeEventListener("comment:created", handleExternalComment);
+  }, [entityId, entityType]);
+
   const fetchTopLevelComments = async (isLoadMore = false) => {
     if (loading && !isLoadMore) return;
     const fetchVersion = mutationVersionRef.current;
