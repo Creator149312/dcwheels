@@ -26,7 +26,7 @@ const EntityQuickViewSheet = dynamic(
 
 const PREVIEWABLE_ENTITY_TYPES = new Set(["anime", "movie", "game", "character"]);
 
-const FEED_LAYOUT = { adInterval: 6, topicPosition: 5 };
+const FEED_LAYOUT = { adInterval: 6, firstAdPosition: 2, topicPosition: 5 };
 const EMPTY_RELATED = [];
 
 let cachedFollowSignals = null;

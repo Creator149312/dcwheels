@@ -156,13 +156,13 @@ export default async function SinglePostPage({ params }) {
   };
 
   return (
-    <main className="max-w-2xl mx-auto px-4 py-8 sm:px-6">
-      <div className="mb-6 border border-border bg-card rounded-xl overflow-hidden shadow-sm">
+    <main className="max-w-2xl mx-auto px-0 py-0 sm:px-6 sm:py-6">
+      <div className="mb-3 sm:mb-6 border-b sm:border border-border/60 bg-card rounded-none sm:rounded-xl overflow-hidden">
         <PostCard post={postData} defaultOpenComments={true} />
       </div>
 
       {isPostAdEligible(post) && (
-        <div className="min-h-[90px] my-6">
+        <div className="min-h-[90px] my-3 sm:my-6">
           <AdsUnit slot="4694567949" />
         </div>
       )}

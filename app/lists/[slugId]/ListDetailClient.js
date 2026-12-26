@@ -735,18 +735,18 @@ export default function ListDetailClient({ initialList, listId, listOwnerId }) {
         />
       )}
 
-      {isListAdEligible(list) && (
-        <div className="min-h-[90px] my-4 px-1">
-          <AdsUnit slot="4694567949" />
-        </div>
-      )}
-
       <UniversalCommentsSection
         entityId={listId}
         entityType="list"
         initialCount={initialList?.commentCount || 0}
         onCountChange={setCommentCount}
       />
+
+      {isListAdEligible(list) && (
+        <div className="min-h-[90px] my-4 px-1">
+          <AdsUnit slot="4694567949" />
+        </div>
+      )}
     </div>
   );
 }

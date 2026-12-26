@@ -287,13 +287,13 @@ const WheelWithInputContentEditable = ({
 
   return (
     <>
-      <div className="grid lg:grid-cols-12 xl:grid-cols-8 gap-x-2 gap-y-1 max-w-7xl mx-auto px-0 sm:px-2 mt-2">
+      <div className="grid lg:grid-cols-12 xl:grid-cols-8 gap-x-2 gap-y-1 max-w-7xl mx-auto px-0 sm:px-2 mt-0 sm:mt-2">
         <div
           ref={wheelContainerRef}
-          className={`bg-card border shadow-sm flex flex-col items-center text-card-foreground lg:mb-0 lg:col-span-7 xl:col-span-5 mx-auto transition-all duration-300 ease-in-out ${
+          className={`bg-card border-b sm:border flex flex-col items-center text-card-foreground lg:mb-0 lg:col-span-7 xl:col-span-5 mx-auto transition-all duration-300 ease-in-out ${
             isFullScreen
               ? "fixed inset-0 z-50 bg-slate-950 text-white rounded-none border-none shadow-none justify-between p-3 sm:p-6"
-              : "relative w-full rounded-2xl overflow-hidden [content-visibility:auto] [contain-intrinsic-size:480px]"
+              : "relative w-full rounded-none sm:rounded-2xl overflow-hidden [content-visibility:auto] [contain-intrinsic-size:480px]"
           }`}
         >
           {wheelType === "quiz" ? (
@@ -415,7 +415,7 @@ const WheelWithInputContentEditable = ({
 
         {/* Desktop sidebar: related wheels on content pages by default, swaps in-place to WheelEditor when editing */}
         {!isFullScreen && (
-          <aside className="hidden lg:block relative bg-card text-card-foreground border shadow-sm lg:col-span-5 xl:col-span-3 rounded-2xl overflow-hidden self-stretch">
+          <aside className="hidden lg:block relative bg-card text-card-foreground border lg:col-span-5 xl:col-span-3 rounded-2xl overflow-hidden self-stretch">
             {isDesktopViewport && (currentPath === "/" || isWheelsCreatePage || isEditMode || isEditorOpen) ? (
               <WheelEditorFull
                 mustSpin={mustSpin}

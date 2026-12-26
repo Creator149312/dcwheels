@@ -349,11 +349,12 @@ export default async function UnifiedWheelPage({ params }) {
         entityId={wheelIdStr}
         entityType="wheel"
         initialCount={pageData.wheel.commentCount || 0}
+        mobileCollapsible={true}
         className="px-3 md:px-4"
       />
 
       {isWheelAdEligible(pageData.wheel) && (
-        <div className="min-h-[90px] mt-1 sm:mt-2 px-3 sm:px-4">
+        <div className="min-h-[90px] mt-1 sm:mt-2 px-0 sm:px-4">
           <AdsUnit slot="4694567949" />
         </div>
       )}

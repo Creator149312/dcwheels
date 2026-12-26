@@ -15,11 +15,20 @@ const FEED_MIX_PATTERN = [
   "post", "post", "list", "wheel", "post", "list", "wheel", "post",
 ];
 
+function shouldInjectAd(absolutePos, firstAdPosition, adInterval) {
+  if (firstAdPosition && firstAdPosition > 0) {
+    if (absolutePos < firstAdPosition) return false;
+    return (absolutePos - firstAdPosition) % adInterval === 0;
+  }
+  return absolutePos % adInterval === 0;
+}
+
 export function buildStandardFeed(items = [], options = {}) {
   const {
-    topicPosition = 5,  // Batch-relative slot for the server-injected TopicPage card (after ~5 posts)
-    adInterval = 7,     // Ads every 7 items
-    slotOffset = 0,     // Continue the mix pattern from a previous batch
+    topicPosition = 5,     // Batch-relative slot for the server-injected TopicPage card (after ~5 posts)
+    adInterval = 7,        // Ads every 7 items
+    firstAdPosition = 0,   // Optional 1-based position for the first ad (e.g. 2 -> ads at 2, 2+interval, ...)
+    slotOffset = 0,        // Continue the mix pattern from a previous batch
   } = options;
 
   if (!items || items.length === 0) return [];
@@ -83,7 +92,8 @@ export function buildStandardFeed(items = [], options = {}) {
   const adInjectedFeed = [];
   finalFeed.forEach((item, index) => {
     adInjectedFeed.push(item);
-    if ((slotOffset + index + 1) % adInterval === 0 && index !== finalFeed.length - 1) {
+    const absolutePos = slotOffset + index + 1;
+    if (shouldInjectAd(absolutePos, firstAdPosition, adInterval) && index !== finalFeed.length - 1) {
       adInjectedFeed.push({
         isAdMarker: true,
         docType: "ad",
@@ -118,7 +128,7 @@ export function buildStageAwareFeed(items = [], options = {}) {
 }
 
 export function buildOrderedFeed(items = [], options = {}) {
-  const { adInterval = 6, slotOffset = 0 } = options;
+  const { adInterval = 6, firstAdPosition = 0, slotOffset = 0 } = options;
   const stages = new Map();
   for (const item of items) {
     const stage = item._feedStage || "direct";
@@ -132,7 +142,7 @@ export function buildOrderedFeed(items = [], options = {}) {
     stageItems.forEach((item, index) => {
       feed.push(item);
       contentOffset += 1;
-      if (contentOffset % adInterval === 0 && index < stageItems.length - 1) {
+      if (shouldInjectAd(contentOffset, firstAdPosition, adInterval) && index < stageItems.length - 1) {
         feed.push({
           isAdMarker: true,
           docType: "ad",

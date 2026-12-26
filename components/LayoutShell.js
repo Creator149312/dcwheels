@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import Navbar from "@components/navbar/Navbar";
 import MobileNavChrome from "@components/MobileNavChrome";
 import LeftSidebar from "@components/LeftSidebar";
-import AdaptiveLeaderBoardAds from "./ads/AdaptiveLeaderBoardAds";
 import AudienceTracker from "@components/AudienceTracker";
 import { useScrollRestoration } from "@/hooks/useScrollRestoration";
 
@@ -39,17 +38,11 @@ export default function LayoutShell({ children }) {
         <main className="max-w-[1600px] mx-auto px-0 sm:px-3 lg:px-6 pt-0 pb-2">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
             <div className="lg:col-span-8 xl:col-span-9">
-              <div className="mb-0.5">
-                <AdaptiveLeaderBoardAds
-                  desktopSlot={"2668822790"}
-                  mobileSlot={"8451962089"}
-                />
-              </div>
               {children}
             </div>
 
             <aside className="hidden lg:block lg:col-span-4 xl:col-span-3">
-              <div className="sticky top-28">
+              <div className="sticky top-[68px]">
                 <RightSidebar />
               </div>
             </aside>
