@@ -14,12 +14,35 @@ const AdsScriptLoader = dynamic(() => import("@components/ads/AdsScriptLoader"),
 const PWAInstallTracker = dynamic(() => import("@components/PWAInstallTracker"), { ssr: false });
 
 export const metadata = {
+  metadataBase: new URL("https://www.spinpapa.com"),
   title: {
     default: "Spinpapa – Spin, Talk & Decide",
     template: "%s - Spinpapa",
   },
   description:
     "Spinpapa is the social decision hub for fandoms & pop culture. Create custom wheels, build lists, and join the debate. Spin, Talk, and Decide today!",
+  openGraph: {
+    type: "website",
+    siteName: "Spinpapa",
+    title: "Spinpapa – Spin, Talk & Decide",
+    description:
+      "Create custom picker wheels, build ranked & tier lists, vote in VS polls, and join the debate on Spinpapa.",
+    images: [
+      {
+        url: "/api/og?type=default",
+        width: 1200,
+        height: 630,
+        alt: "Spinpapa – Spin, Talk & Decide",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Spinpapa – Spin, Talk & Decide",
+    description:
+      "Create custom picker wheels, build ranked & tier lists, vote in VS polls, and join the debate on Spinpapa.",
+    images: ["/api/og?type=default"],
+  },
   icons: {
     icon: [
       { url: "/logo/favicon.ico" },

@@ -9,6 +9,7 @@ import WheelInfoStatic from "@components/WheelInfoStatic";
 import Description from "@components/description/Description";
 import UniversalCommentsSection from "@components/UniversalCommentsSection";
 import { getWheelUrl, parseWheelSlugId } from "@utils/UrlHandler";
+import { buildOgImageUrl, extractWheelOptionLabels } from "@utils/ogHelpers";
 import { connectMongoDB } from "@/lib/mongodb";
 import { isWheelAdEligible } from "@/lib/adEligibility";
 import Wheel from "@models/wheel";
@@ -143,38 +144,62 @@ export async function generateMetadata({ params }) {
     ? `${pageData.title} Picker Wheel`
     : pageData.title;
 
+  const optionLabels = extractWheelOptionLabels(
+    pageData.wheel?.wheelData || pageData.wheel?.data || []
+  );
+  const optionCount = optionLabels.length;
+  const canonicalUrl = `https://www.spinpapa.com${getWheelUrl(pageData.wheel)}`;
+
+  const description =
+    pageData.description?.trim() ||
+    (optionCount > 0
+      ? `Spin "${pageData.title}" (${optionCount} options including ${optionLabels.slice(0, 3).join(", ")}) on Spinpapa!`
+      : `Spin the "${pageData.title}" wheel on Spinpapa!`);
+
   // Only admin / verified indexed wheels should appear in search indexes.
   // User wheels (indexed: false) remain noindex, whether accessed by bare ID or compound slug.
   const isIndexed = !!pageData.wheel.indexed;
 
-  const metadata = {
+  const ogImage =
+    pageData.wheel?.wheelPreview ||
+    buildOgImageUrl({
+      type: "wheel",
+      title: pageData.title,
+      author: pageData.wheel?.authorName || "",
+      badge: "Picker Wheel",
+      meta: optionCount > 0 ? `${optionCount} options · Tap to spin` : "Tap to spin on Spinpapa",
+      items: optionLabels.slice(0, 4),
+    });
+
+  const ogDimensions = pageData.wheel?.wheelPreview
+    ? { width: 640, height: 640 }
+    : { width: 1200, height: 630 };
+
+  return {
     title: metaTitle,
-    description: pageData.description,
+    description,
     alternates: {
-      canonical: `https://www.spinpapa.com${getWheelUrl(pageData.wheel)}`,
+      canonical: canonicalUrl,
     },
     robots: {
       index: isIndexed,
       follow: true,
-    }
-  };
-
-  if (pageData.wheel?.wheelPreview) {
-    metadata.openGraph = {
-      title: metaTitle,
-      description: pageData.description,
+    },
+    openGraph: {
       type: "website",
-      images: [{ url: pageData.wheel.wheelPreview, width: 640, height: 640, alt: metaTitle }],
-    };
-    metadata.twitter = {
+      siteName: "Spinpapa",
+      url: canonicalUrl,
+      title: metaTitle,
+      description,
+      images: [{ url: ogImage, ...ogDimensions, alt: metaTitle }],
+    },
+    twitter: {
       card: "summary_large_image",
       title: metaTitle,
-      description: pageData.description,
-      images: [pageData.wheel.wheelPreview],
-    };
-  }
-
-  return metadata;
+      description,
+      images: [ogImage],
+    },
+  };
 }
 
 /**

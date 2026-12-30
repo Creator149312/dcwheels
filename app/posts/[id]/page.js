@@ -9,6 +9,7 @@ import PostCard from "@components/PostCard";
 import mongoose from "mongoose";
 import dynamicLoader from "next/dynamic";
 import { getPostUrl } from "@utils/UrlHandler";
+import { buildOgImageUrl, buildPostShareTitle } from "@utils/ogHelpers";
 import { sessionUser } from "@utils/SessionData";
 import { isPostAdEligible } from "@/lib/adEligibility";
 import { GUEST_COOKIE_NAME } from "@/middleware";
@@ -100,14 +101,51 @@ export async function generateMetadata({ params }) {
   }
 
   const { post, author } = data;
-  const authorName = author?.name || "Someone";
+  const authorName = author?.name || post.authorName || "Someone";
+  const canonicalUrl = `https://www.spinpapa.com${getPostUrl(post)}`;
 
   // Trim description for metadata
   const raw = (post.content || "").replace(/\s+/g, " ").trim();
-  const description = raw.length > 160 ? raw.slice(0, 157).trim() + "..." : raw || `${authorName} shared a post.`;
+  const pollOptions = Array.isArray(post.pollOptions)
+    ? post.pollOptions
+        .map((opt) => String(opt?.text || opt?.label || "").trim())
+        .filter(Boolean)
+    : [];
+  const isVsPoll = Boolean(post.hasPoll && pollOptions.length >= 2);
 
-  const metaTitle = `${authorName} — Post`;
-  const image = post.imageVariants?.full || post.image || post.contentRef?.image || null;
+  const description = raw
+    ? raw.length > 160
+      ? raw.slice(0, 157).trim() + "..."
+      : raw
+    : isVsPoll
+      ? `Vote now: ${pollOptions[0]} vs ${pollOptions[1]} on Spinpapa.`
+      : `${authorName} shared a post on Spinpapa.`;
+
+  const metaTitle = buildPostShareTitle(post, authorName);
+
+  // Prefer WhatsApp-safe (<300KB) medium image variant if available; otherwise
+  // generate a dynamic Threads/X-style 1200x630 card via /api/og.
+  const uploadedImage =
+    post.images?.[0]?.imageVariants?.md ||
+    post.images?.[0]?.imageVariants?.lg ||
+    post.images?.[0]?.url ||
+    post.imageVariants?.md ||
+    post.imageVariants?.lg ||
+    post.image ||
+    post.contentRef?.image ||
+    null;
+
+  const ogImage = uploadedImage || buildOgImageUrl({
+    type: "post",
+    title: raw || (isVsPoll ? `${pollOptions[0]} vs ${pollOptions[1]}` : `${authorName}'s Post`),
+    sub: isVsPoll ? `Cast your vote and join the debate` : "",
+    author: authorName,
+    badge: isVsPoll ? "VS Poll" : "Discussion",
+    meta: isVsPoll
+      ? "Vote & defend your pick on Spinpapa"
+      : `${post.commentCount || 0} comments · Join the debate`,
+    poll: isVsPoll ? pollOptions.slice(0, 2) : [],
+  });
 
   const isIndexed = post.isPublic && !post.isDeleted && post.indexed !== false;
 
@@ -115,7 +153,7 @@ export async function generateMetadata({ params }) {
     title: metaTitle,
     description,
     alternates: {
-      canonical: `https://www.spinpapa.com${getPostUrl(post)}`,
+      canonical: canonicalUrl,
     },
     robots: {
       index: isIndexed,
@@ -123,15 +161,17 @@ export async function generateMetadata({ params }) {
     },
     openGraph: {
       type: "article",
+      siteName: "Spinpapa",
+      url: canonicalUrl,
       title: metaTitle,
       description,
-      images: image ? [{ url: image, width: 1200, height: 630 }] : [],
+      images: [{ url: ogImage, width: 1200, height: 630, alt: metaTitle }],
     },
     twitter: {
       card: "summary_large_image",
       title: metaTitle,
       description,
-      images: image ? [image] : [],
+      images: [ogImage],
     },
   };
 }

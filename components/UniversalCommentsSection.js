@@ -55,12 +55,14 @@ export default function UniversalCommentsSection({
     return () => window.removeEventListener("comment-form:focus", focusCommentForm);
   }, [visible, focusCommentForm]);
 
-  // If arriving from a feed Comment click (or on a post detail page),
-  // hydrate immediately and place cursor in the composer without scrolling.
+  // If arriving from an explicit feed Comment click, hydrate immediately and
+  // focus the composer. On post detail pages without an explicit comment click,
+  // hydrate comments immediately WITHOUT auto-focusing the textarea (focusing
+  // an off-screen textarea scrolls mobile browsers down to the bottom).
   useEffect(() => {
     if (!visible) return;
 
-    let shouldFocus = entityType === "post";
+    let shouldFocus = false;
     try {
       const pendingId = sessionStorage.getItem("sp_focus_comment");
       if (pendingId && pendingId === String(entityId)) {
@@ -71,6 +73,12 @@ export default function UniversalCommentsSection({
 
     if (shouldFocus) {
       focusCommentForm();
+      return;
+    }
+
+    if (entityType === "post") {
+      setMobileExpanded(true);
+      setHasIntersected(true);
       return;
     }
 
@@ -206,7 +214,7 @@ export default function UniversalCommentsSection({
             className="w-full rounded-xl border border-border/40 bg-muted/35 hover:bg-muted/60 px-3 py-2 text-left transition-colors"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0 text-xs">
+              <div className="flex items-center gap-1.5 min-w-0 text-sm">
                 <span className="font-bold text-foreground">Comments</span>
                 <span aria-hidden="true" className="text-muted-foreground/50">·</span>
                 <span className="font-semibold text-muted-foreground">
@@ -234,7 +242,7 @@ export default function UniversalCommentsSection({
                   <UserIcon className="w-3.5 h-3.5 text-muted-foreground" />
                 )}
               </div>
-              <span className="flex-1 truncate rounded-full bg-background/60 border border-border/40 px-3 py-1 text-xs text-muted-foreground">
+              <span className="flex-1 truncate rounded-full bg-background/60 border border-border/40 px-3 py-1 text-sm text-muted-foreground">
                 Add a comment...
               </span>
             </div>

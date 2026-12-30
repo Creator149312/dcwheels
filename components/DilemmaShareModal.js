@@ -14,7 +14,7 @@ export default function DilemmaShareModal({
   voteCounts = {},
   selectedOptionId = null,
 }) {
-  const [format, setFormat] = useState("story"); // "story" (9:16) or "square" (1:1)
+  const [format, setFormat] = useState("square"); // "square" (1:1) or "story" (9:16)
   const [imageBlob, setImageBlob] = useState(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [isGenerating, setIsGenerating] = useState(true);
@@ -158,16 +158,6 @@ export default function DilemmaShareModal({
         {/* Format Selector */}
         <div className="flex items-center justify-center gap-2 my-3 p-1 bg-muted/60 rounded-xl">
           <button
-            onClick={() => setFormat("story")}
-            className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition ${
-              format === "story"
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Story (9:16)
-          </button>
-          <button
             onClick={() => setFormat("square")}
             className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition ${
               format === "square"
@@ -176,6 +166,16 @@ export default function DilemmaShareModal({
             }`}
           >
             Post (1:1)
+          </button>
+          <button
+            onClick={() => setFormat("story")}
+            className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition ${
+              format === "story"
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Story (9:16)
           </button>
         </div>
 

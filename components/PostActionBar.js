@@ -30,6 +30,7 @@ export default function PostActionBar({
   quoteCount = 0,
   shareCount = 0,
   shareUrl,
+  shareTitle = "",
   onCommentClick,
   onQuoteClick,
   rightSlot = null,
@@ -157,6 +158,7 @@ export default function PostActionBar({
           variant="flat"
           tone={tone}
           url={shareUrl || `/posts/${postId}`}
+          title={shareTitle}
           activityType="post"
           activityId={postId}
           initialShareCount={shareCount || 0}

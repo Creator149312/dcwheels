@@ -320,17 +320,17 @@ function drawThinSplitBar(ctx, { x, y, width, percentA, selectedIndex }) {
   ctx.restore();
 }
 
-function drawFooter(ctx, width, height, totalVotes) {
+function drawFooter(ctx, width, height, totalVotes, y = height - 48) {
   ctx.save();
   ctx.fillStyle = "rgba(255, 255, 255, 0.82)";
   ctx.font = "700 22px system-ui, -apple-system, sans-serif";
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
-  ctx.fillText("spinpapa.com", 48, height - 48);
+  ctx.fillText("spinpapa.com", 48, y);
   ctx.textAlign = "right";
   ctx.fillStyle = "#a1a1aa";
   ctx.font = "600 21px system-ui, -apple-system, sans-serif";
-  ctx.fillText(totalVotes >= 25 ? `${totalVotes.toLocaleString()} votes` : "Vote your side", width - 48, height - 48);
+  ctx.fillText(totalVotes >= 25 ? `${totalVotes.toLocaleString()} votes` : "Vote your side", width - 48, y);
   ctx.restore();
 }
 
@@ -370,55 +370,48 @@ async function drawBinaryCard(ctx, { options, voteCounts, selectedOptionId, post
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const headlineLineHeight = headlineLayout.size * 1.12;
-  const headlineY = isStory ? 136 : 112;
+  const headlineY = isStory ? 390 : 112;
   headlineLayout.lines.forEach((line, index) => {
     ctx.fillText(line, width / 2, headlineY + (index - (headlineLayout.lines.length - 1) / 2) * headlineLineHeight);
   });
   ctx.restore();
 
-  const artY = isStory ? 245 : 198;
-  const artHeight = isStory ? 1344 : 756;
-  if (isStory) {
-    const panelHeight = artHeight / 2;
-    const panelA = { x: 0, y: artY, width, height: panelHeight };
-    const panelB = { x: 0, y: artY + panelHeight, width, height: panelHeight };
-    if (useImageLayout) {
-      await drawArtworkPanel(ctx, optionA, panelA, { picked: selectedIndex === 0 });
-      await drawArtworkPanel(ctx, optionB, panelB, { picked: selectedIndex === 1 });
-    } else {
-      drawTypographicPanel(ctx, optionA, panelA, { picked: selectedIndex === 0, percentage: percentA });
-      drawTypographicPanel(ctx, optionB, panelB, { picked: selectedIndex === 1, percentage: percentB });
-    }
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, artY + panelHeight - 2, width, 4);
-    drawVersusBadge(ctx, width / 2, artY + panelHeight, 48);
-    if (useImageLayout) {
-      drawScoreBar(ctx, { x: 48, y: 1620, width: width - 96, percentA, percentB, selectedIndex });
-    } else {
-      drawThinSplitBar(ctx, { x: 48, y: 1632, width: width - 96, percentA, selectedIndex });
-    }
+  const artY = isStory ? 510 : 198;
+  const artHeight = isStory ? 810 : 756;
+  const panelWidth = width / 2;
+  const panelA = { x: 0, y: artY, width: panelWidth, height: artHeight };
+  const panelB = { x: panelWidth, y: artY, width: panelWidth, height: artHeight };
+  if (useImageLayout) {
+    await drawArtworkPanel(ctx, optionA, panelA, { picked: selectedIndex === 0, compact: true });
+    await drawArtworkPanel(ctx, optionB, panelB, { picked: selectedIndex === 1, compact: true });
   } else {
-    const panelWidth = width / 2;
-    const panelA = { x: 0, y: artY, width: panelWidth, height: artHeight };
-    const panelB = { x: panelWidth, y: artY, width: panelWidth, height: artHeight };
-    if (useImageLayout) {
-      await drawArtworkPanel(ctx, optionA, panelA, { picked: selectedIndex === 0, compact: true });
-      await drawArtworkPanel(ctx, optionB, panelB, { picked: selectedIndex === 1, compact: true });
-    } else {
-      drawTypographicPanel(ctx, optionA, panelA, { picked: selectedIndex === 0, percentage: percentA });
-      drawTypographicPanel(ctx, optionB, panelB, { picked: selectedIndex === 1, percentage: percentB });
-    }
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(panelWidth - 2, artY, 4, artHeight);
-    drawVersusBadge(ctx, panelWidth, artY + artHeight / 2, 42);
-    if (useImageLayout) {
-      drawScoreBar(ctx, { x: 48, y: 968, width: width - 96, percentA, percentB, selectedIndex, compact: true });
-    } else {
-      drawThinSplitBar(ctx, { x: 48, y: 976, width: width - 96, percentA, selectedIndex });
-    }
+    drawTypographicPanel(ctx, optionA, panelA, { picked: selectedIndex === 0, percentage: percentA });
+    drawTypographicPanel(ctx, optionB, panelB, { picked: selectedIndex === 1, percentage: percentB });
+  }
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(panelWidth - 2, artY, 4, artHeight);
+  drawVersusBadge(ctx, panelWidth, artY + artHeight / 2, isStory ? 44 : 42);
+  if (useImageLayout) {
+    drawScoreBar(ctx, {
+      x: 48,
+      y: isStory ? 1364 : 968,
+      width: width - 96,
+      percentA,
+      percentB,
+      selectedIndex,
+      compact: !isStory,
+    });
+  } else {
+    drawThinSplitBar(ctx, {
+      x: 48,
+      y: isStory ? 1376 : 976,
+      width: width - 96,
+      percentA,
+      selectedIndex,
+    });
   }
 
-  drawFooter(ctx, width, height, totalVotes);
+  drawFooter(ctx, width, height, totalVotes, isStory ? 1450 : height - 48);
 }
 
 async function drawMultiOptionCard(ctx, { options, voteCounts, selectedOptionId, postTitle, totalVotes, isStory, width, height, useImageLayout }) {
@@ -473,7 +466,7 @@ export async function generateDilemmaCard({
   options = [],
   voteCounts = {},
   selectedOptionId = null,
-  format = "story",
+  format = "square",
 }) {
   if (typeof window === "undefined") return null;
 

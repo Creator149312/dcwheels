@@ -5,6 +5,7 @@ import { authOptions } from "@app/api/auth/[...nextauth]/route";
 import { getListByIdCached } from "@lib/lists";
 import ListDetailClient from "./ListDetailClient";
 import { getListUrl } from "@utils/UrlHandler";
+import { buildOgImageUrl, extractListItemLabels } from "@utils/ogHelpers";
 
 // ISR: list data is cached across requests and busted by revalidateTag
 // whenever a mutation API route runs. Public lists remain cacheable; private
@@ -40,10 +41,31 @@ export async function generateMetadata({ params }) {
   }
 
   const title = list.name ? `${list.name}` : "User List";
+  const formatLabel =
+    list.format === "tiered"
+      ? "Tier List"
+      : list.format === "ranked"
+        ? "Ranked List"
+        : "List";
+  const itemLabels = extractListItemLabels(list.items || []);
+  const itemCount = Math.max(Number(list.itemCount) || 0, itemLabels.length);
+  const canonicalUrl = `https://www.spinpapa.com${getListUrl(list)}`;
+
   const description =
     list.description?.trim()?.length > 0
       ? list.description
-      : `Explore the list "${list.name}"`;
+      : itemLabels.length > 0
+        ? `${formatLabel} (${itemCount} items): ${itemLabels.slice(0, 4).join(", ")} — explore or remix on Spinpapa.`
+        : `Explore the ${formatLabel.toLowerCase()} "${title}" on Spinpapa.`;
+
+  const ogImage = buildOgImageUrl({
+    type: "list",
+    title,
+    author: list.authorName || "",
+    badge: formatLabel,
+    meta: itemCount > 0 ? `${itemCount} items · View & remix on Spinpapa` : "Explore on Spinpapa",
+    items: itemLabels.slice(0, 4),
+  });
 
   const isIndexed = list.indexed && isPublic && !list.isSystem;
 
@@ -51,11 +73,25 @@ export async function generateMetadata({ params }) {
     title,
     description,
     alternates: {
-      canonical: `https://www.spinpapa.com${getListUrl(list)}`,
+      canonical: canonicalUrl,
     },
     robots: {
       index: !!isIndexed,
       follow: true,
+    },
+    openGraph: {
+      type: "website",
+      siteName: "Spinpapa",
+      url: canonicalUrl,
+      title,
+      description,
+      images: [{ url: ogImage, width: 1200, height: 630, alt: title }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [ogImage],
     },
   };
 }

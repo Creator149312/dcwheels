@@ -322,7 +322,7 @@ function PostCard({
             {displayName.charAt(0).toUpperCase()}
           </div>
           <div className="leading-tight min-w-0">
-            <div className="flex items-center gap-1 text-[15px] min-w-0 whitespace-nowrap">
+            <div className="flex items-center gap-1 text-[16px] md:text-[15px] min-w-0 whitespace-nowrap">
               <Link
                 href={`/u/${encodeURIComponent((post.authorHandle || post.authorName || "someone").toLowerCase())}`}
                 className="font-bold text-foreground hover:underline transition truncate shrink-0 max-w-[140px] sm:max-w-[200px]"
@@ -365,7 +365,7 @@ function PostCard({
                   />
                   <Link
                     href={`/c/${post.community.slug}`}
-                    className="inline-flex min-w-0 shrink items-center gap-1 rounded-full bg-muted/50 border border-border/70 px-2 py-0.5 text-[13px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition truncate max-w-[140px] sm:max-w-[180px]"
+                    className="inline-flex min-w-0 shrink items-center gap-1 rounded-full bg-muted/50 border border-border/70 px-2 py-0.5 text-[14px] md:text-[13px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition truncate max-w-[140px] sm:max-w-[180px]"
                     title={`In ${post.community.name}`}
                   >
                     <Users size={12} className="shrink-0" />
@@ -374,10 +374,10 @@ function PostCard({
                 </>
               )}
 
-              <span className="text-[13px] text-muted-foreground/40 shrink-0 px-0.5">•</span>
+              <span className="text-[14px] md:text-[13px] text-muted-foreground/40 shrink-0 px-0.5">•</span>
               <Link
                 href={getPostUrl(post)}
-                className="text-[13px] font-medium text-muted-foreground/70 hover:text-foreground hover:underline transition whitespace-nowrap shrink-0"
+                className="text-[14px] md:text-[13px] font-medium text-muted-foreground/70 hover:text-foreground hover:underline transition whitespace-nowrap shrink-0"
                 title="View post"
               >
                 {timeAgo(post.createdAt)}
@@ -423,17 +423,17 @@ function PostCard({
         </div>
       </div>
 
-      {/* Post Text content (Threads-style 15px scale) */}
+      {/* Post Text content (Threads-style mobile 16px / desktop 15px scale) */}
       {post.content?.trim() && (
         <div className="mb-2.5 px-4 sm:px-0">
-          <p className={`text-[15px] leading-[1.45] text-foreground whitespace-pre-wrap ${post.hasTruncation && !isExpanded ? "line-clamp-4" : ""}`}>
+          <p className={`text-[16px] md:text-[15px] leading-[1.45] text-foreground whitespace-pre-wrap ${post.hasTruncation && !isExpanded ? "line-clamp-4" : ""}`}>
             {renderContent(post.content)}
           </p>
 
           {post.hasTruncation && !isExpanded && (
             <button
               onClick={() => setIsExpanded(true)}
-              className="text-muted-foreground hover:text-foreground text-[14px] font-medium hover:underline mt-1 inline-block"
+              className="text-muted-foreground hover:text-foreground text-[15px] md:text-[14px] font-medium hover:underline mt-1 inline-block"
             >
               See more
             </button>
@@ -821,6 +821,11 @@ function PostCard({
         quoteCount={post.quoteCount || 0}
         shareCount={post.shareCount || 0}
         shareUrl={`/posts/${postId}`}
+        shareTitle={
+          post.hasPoll && Array.isArray(post.pollOptions) && post.pollOptions.length >= 2
+            ? `Vote: ${post.pollOptions[0]?.text || "Option A"} vs ${post.pollOptions[1]?.text || "Option B"}`
+            : (post.content || "").replace(/\s+/g, " ").trim().slice(0, 90) || `${displayName} on Spinpapa`
+        }
         className="pt-2 sm:pt-2.5 px-4 sm:px-0"
         onCommentClick={() => {
           if (defaultOpenComments) {

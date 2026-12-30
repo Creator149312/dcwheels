@@ -71,7 +71,7 @@ export default function CommentItem({
         <div className="min-w-0">
           <div className="flex items-center justify-between gap-2 min-h-5">
             <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-              <span className="truncate text-[15px] font-semibold leading-[1.33] text-foreground">
+              <span className="truncate text-[16px] md:text-[15px] font-semibold leading-[1.33] text-foreground">
                 {username}
               </span>
               {!isDeleted && comment.contextBadge && (
@@ -82,7 +82,7 @@ export default function CommentItem({
                   {comment.contextBadge}
                 </span>
               )}
-              <span className="shrink-0 text-xs text-muted-foreground/60">
+              <span className="shrink-0 text-[13px] md:text-xs text-muted-foreground/60">
                 {timeAgo(comment.createdAt)}
               </span>
             </div>
@@ -148,7 +148,7 @@ export default function CommentItem({
               />
             </div>
           ) : (
-            <div className={`mt-0.5 break-words text-[15px] font-normal leading-[1.4] ${isDeleted ? "italic text-muted-foreground" : "text-foreground"}`}>
+            <div className={`mt-0.5 break-words text-[16px] md:text-[15px] font-normal leading-[1.45] ${isDeleted ? "italic text-muted-foreground" : "text-foreground"}`}>
               {isDeleted ? "[Deleted]" : comment.text}
             </div>
           )}
@@ -167,7 +167,7 @@ export default function CommentItem({
             )}
             {!isDeleted && (
               <button
-                className="inline-flex min-h-10 items-center px-2 text-[13px] font-bold text-muted-foreground/80 hover:text-primary transition-colors"
+                className="inline-flex min-h-10 items-center px-2 text-[14px] md:text-[13px] font-bold text-muted-foreground/80 hover:text-primary transition-colors"
                 onClick={() => setIsReplying(!isReplying)}
               >
                 Reply

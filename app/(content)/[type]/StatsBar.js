@@ -25,6 +25,7 @@ export default function StatsBar({
   commentCount,
   shareCount = 0,
   shareUrl,
+  shareTitle = "",
   variant = "buttoned",
   middleSlot = null,
   initialStats = null,
@@ -217,6 +218,7 @@ export default function StatsBar({
         <SharePopup
           variant={isFlat ? "flat" : "buttoned"}
           url={shareUrl}
+          title={shareTitle}
           activityType={["post", "wheel", "list"].includes(entityType) ? entityType : null}
           activityId={entityId}
           initialShareCount={shareCount}

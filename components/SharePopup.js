@@ -16,6 +16,8 @@ export default function SharePopup({
   variant = "simple",
   tone = "default",
   url: urlProp,
+  title: titleProp = "",
+  text: textProp = "",
   activityType = null,
   activityId = null,
   initialShareCount = 0,
@@ -82,6 +84,15 @@ export default function SharePopup({
     };
   }, [showPopup, activeTab, url]);
 
+  const cleanShareTitle = String(titleProp || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const cleanShareText = String(textProp || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const shareHeadline = cleanShareText || cleanShareTitle;
+  const whatsappPayload = shareHeadline ? `${shareHeadline}\n${url}` : url;
+
   const togglePopup = async (e) => {
     if (e) {
       e.preventDefault();
@@ -94,7 +105,8 @@ export default function SharePopup({
       if (isMobile) {
         try {
           await navigator.share({
-            title: "Check this out on Spinpapa",
+            title: cleanShareTitle || "Check this out on Spinpapa",
+            ...(cleanShareText ? { text: cleanShareText } : {}),
             url: url || window.location.href,
           });
           recordShareIntent();
@@ -137,11 +149,15 @@ export default function SharePopup({
 
   const platformLinks = {
     facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`,
-    twitter: `https://twitter.com/share?url=${encodeURIComponent(url)}`,
-    linkedin: `https://www.linkedin.com/shareArticle?mini=true&url=${encodeURIComponent(url)}`,
-    whatsapp: `https://api.whatsapp.com/send?text=${encodeURIComponent(url)}`,
-    telegram: `https://t.me/share/url?url=${encodeURIComponent(url)}`,
-    email: `mailto:?subject=Check this out&body=${encodeURIComponent(url)}`,
+    twitter: shareHeadline
+      ? `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareHeadline)}&url=${encodeURIComponent(url)}`
+      : `https://twitter.com/intent/tweet?url=${encodeURIComponent(url)}`,
+    linkedin: `https://www.linkedin.com/shareArticle?mini=true&url=${encodeURIComponent(url)}${cleanShareTitle ? `&title=${encodeURIComponent(cleanShareTitle)}` : ""}`,
+    whatsapp: `https://api.whatsapp.com/send?text=${encodeURIComponent(whatsappPayload)}`,
+    telegram: shareHeadline
+      ? `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(shareHeadline)}`
+      : `https://t.me/share/url?url=${encodeURIComponent(url)}`,
+    email: `mailto:?subject=${encodeURIComponent(cleanShareTitle || "Check this out on Spinpapa")}&body=${encodeURIComponent(whatsappPayload)}`,
   };
 
   const platformIcons = {

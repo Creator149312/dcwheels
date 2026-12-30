@@ -213,6 +213,7 @@ export default function WheelInfoActions({ wheelId, wheelTitle, wheelEntityType 
             show={{ like: true, share: true, save: false, follow: false, comment: true }}
             commentCount={commentCount}
             shareCount={shareCount}
+            shareTitle={wheelTitle ? `Spin: ${wheelTitle}` : "Spin this wheel on Spinpapa"}
             middleSlot={
               <QuoteRemixMenu
                 content={{

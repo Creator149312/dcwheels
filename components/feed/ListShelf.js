@@ -155,7 +155,7 @@ function ListShelf({ list, currentCommunityId = null }) {
               {authorName.charAt(0).toUpperCase()}
             </div>
           </Link>
-          <div className="flex items-center gap-1 text-[15px] min-w-0 leading-tight">
+          <div className="flex items-center gap-1 text-[16px] md:text-[15px] min-w-0 leading-tight">
             <Link
               href={`/u/${encodeURIComponent(authorHandle.toLowerCase())}`}
               className="truncate font-bold text-foreground hover:underline max-w-[140px] sm:max-w-[200px]"
@@ -167,7 +167,7 @@ function ListShelf({ list, currentCommunityId = null }) {
                 <ChevronRight size={14} className="text-muted-foreground/50 shrink-0 -mx-0.5" />
                 <Link
                   href={`/c/${list.community.slug}`}
-                  className="inline-flex items-center gap-1 rounded-full bg-muted/50 border border-border/70 px-2 py-0.5 text-[13px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition truncate max-w-[140px] sm:max-w-[180px]"
+                  className="inline-flex items-center gap-1 rounded-full bg-muted/50 border border-border/70 px-2 py-0.5 text-[14px] md:text-[13px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition truncate max-w-[140px] sm:max-w-[180px]"
                   title={`In ${list.community.name}`}
                 >
                   <Users size={12} className="shrink-0" />
@@ -175,10 +175,10 @@ function ListShelf({ list, currentCommunityId = null }) {
                 </Link>
               </>
             )}
-            <span className="text-[13px] text-muted-foreground/40 px-0.5">•</span>
+            <span className="text-[14px] md:text-[13px] text-muted-foreground/40 px-0.5">•</span>
             <Link
               href={listUrl}
-              className="whitespace-nowrap text-[13px] font-medium text-muted-foreground/70 hover:text-foreground hover:underline"
+              className="whitespace-nowrap text-[14px] md:text-[13px] font-medium text-muted-foreground/70 hover:text-foreground hover:underline"
             >
               {timeAgo(list.createdAt)}
             </Link>
@@ -190,7 +190,7 @@ function ListShelf({ list, currentCommunityId = null }) {
       {/* List Title & Description */}
       <div className="mb-3 px-4 sm:px-0">
         <Link href={listUrl} className="inline-flex items-center gap-2 flex-wrap group/title">
-          <h3 className="text-[15px] sm:text-base font-bold leading-snug text-foreground group-hover/title:underline line-clamp-2">
+          <h3 className="text-[17px] md:text-base font-bold leading-snug text-foreground group-hover/title:underline line-clamp-2">
             {list.name || list.title || "Untitled List"}
           </h3>
           {list.format === "tiered" && (
@@ -205,7 +205,7 @@ function ListShelf({ list, currentCommunityId = null }) {
           )}
         </Link>
         {list.description && (
-          <p className="mt-1 text-[15px] text-muted-foreground line-clamp-2 leading-[1.4]">
+          <p className="mt-1 text-[16px] md:text-[15px] text-muted-foreground line-clamp-2 leading-[1.45]">
             {list.description}
           </p>
         )}
@@ -321,6 +321,7 @@ function ListShelf({ list, currentCommunityId = null }) {
           <SharePopup
             variant="flat"
             url={listUrl}
+            title={list.name || list.title || "Check out this list on Spinpapa"}
             activityType="list"
             activityId={list.id || list._id}
             initialShareCount={list.shareCount || 0}

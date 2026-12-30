@@ -262,7 +262,7 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
             {firstLetter}
           </div>
           <div className="leading-tight min-w-0">
-            <div className="flex items-center gap-1 text-[15px] min-w-0">
+            <div className="flex items-center gap-1 text-[16px] md:text-[15px] min-w-0">
               <Link
                 href={`/u/${encodeURIComponent(authorHandle.toLowerCase())}`}
                 className="font-bold text-foreground hover:underline truncate max-w-[140px] sm:max-w-[200px]"
@@ -275,7 +275,7 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
                   <ChevronRight size={14} className="text-muted-foreground/50 shrink-0 -mx-0.5" />
                   <Link
                     href={`/c/${wheel.community.slug}`}
-                    className="inline-flex items-center gap-1 rounded-full bg-muted/50 border border-border/70 px-2 py-0.5 text-[13px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition truncate max-w-[140px] sm:max-w-[180px]"
+                    className="inline-flex items-center gap-1 rounded-full bg-muted/50 border border-border/70 px-2 py-0.5 text-[14px] md:text-[13px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition truncate max-w-[140px] sm:max-w-[180px]"
                     title={`In ${wheel.community.name}`}
                   >
                     <Users size={12} className="shrink-0" />
@@ -283,8 +283,8 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
                   </Link>
                 </>
               )}
-              <span className="text-[13px] text-muted-foreground/40 shrink-0 px-0.5">•</span>
-              <span className="text-[13px] font-medium text-muted-foreground/70 whitespace-nowrap shrink-0">
+              <span className="text-[14px] md:text-[13px] text-muted-foreground/40 shrink-0 px-0.5">•</span>
+              <span className="text-[14px] md:text-[13px] font-medium text-muted-foreground/70 whitespace-nowrap shrink-0">
                 {timeAgo(wheel.createdAt)}
               </span>
               {isOwner && !wheel.isPublic && (
@@ -310,12 +310,12 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
       {/* Wheel Title & Description */}
       <div className="mb-2.5 px-4 sm:px-0">
         <Link href={wheelUrl} className="block">
-          <h2 className="font-bold text-foreground text-[15px] sm:text-base leading-snug hover:text-primary">
+          <h2 className="font-bold text-foreground text-[17px] md:text-base leading-snug hover:text-primary">
             {wheel.title}
           </h2>
         </Link>
         {showDescription && (
-          <p className="text-[15px] text-muted-foreground leading-[1.4] mt-1 line-clamp-2">
+          <p className="text-[16px] md:text-[15px] text-muted-foreground leading-[1.45] mt-1 line-clamp-2">
             {customDescription}
           </p>
         )}
@@ -661,6 +661,7 @@ function WheelFeedCard({ wheel, currentCommunityId = null }) {
           <SharePopup
             variant="flat"
             url={wheelUrl}
+            title={wheel.title ? `Spin: ${wheel.title}` : "Spin this wheel on Spinpapa"}
             activityType="wheel"
             activityId={wheel._id || wheel.id}
             initialShareCount={wheel.shareCount || 0}
